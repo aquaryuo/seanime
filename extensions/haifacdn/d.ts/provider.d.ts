@@ -18,6 +18,7 @@ declare type EpisodeServer = {
     server: string
     headers: { [key: string]: string }
     videoSources: VideoSource[]
+    skips?: { kind: "op" | "ed" | "recap" | "preview" | "other"; start: number; end: number }[]
 }
 
 declare type VideoSourceType = "mp4" | "m3u8" | "unknown"

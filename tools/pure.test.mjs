@@ -73,7 +73,21 @@ console.log("haifacdn")
                 { label: "", language: "fin", default: false, url: "https://x/5_fin.vtt" },
             ],
         },
-        "/episodes/es": { stream: "https://x/es.m3u8", audio: [{ label: "Japanese", language: "jpn" }], subtitles: [{ label: "English", language: "eng", url: "https://x/e.vtt" }, { label: "Spanish", language: "spa", default: true, url: "https://x/s.vtt" }] },
+        "/episodes/es": { stream: "https://x/es.m3u8", audio: [{ label: "Japanese", language: "jpn" }], subtitles: [{ label: "English", language: "eng", url: "https://x/e.vtt" }, { label: "Spanish", language: "spa", default: true, url: "https://x/s.vtt" }], chapters: [] },
+        "/episodes/ch": {
+            stream: "https://x/ch.m3u8",
+            audio: [{ label: "Japanese", language: "jpn" }],
+            subtitles: [],
+            chapters: [
+                { idx: 0, start: 0, end: 89.5, title: "Opening", kind: "opening" },
+                { idx: 1, start: 89.5, end: 1290, title: "Intro", kind: "other" },
+                { idx: 2, start: 1290, end: 1380, title: "Ending", kind: "ending" },
+                { idx: 3, start: 1380, end: 1410, title: "Preview", kind: "preview" },
+                { idx: 4, start: 1410, end: 1420, title: "Credits", kind: "other" },
+                { idx: 5, start: 600, end: 600, title: "Opening", kind: "opening" },
+                null,
+            ],
+        },
         "/episodes/en": { stream: "https://x/en.m3u8", audio: [{ label: "Japanese", language: "jpn" }, { label: "English", language: "eng" }], subtitles: [] },
     }
     const answers = {
@@ -167,6 +181,12 @@ console.log("haifacdn")
     let noDub = ""
     try { await p.findEpisodeServer({ id: "ja$dub", number: 1, url: "" }, "Haifa CDN") } catch (e) { noDub = String(e) }
     eq([noDub, (await p.findEpisodeServer({ id: "en$dub", number: 1, url: "" }, "Haifa CDN")).videoSources[0].url], ["Haifa CDN: this episode has no English audio", "https://x/en.m3u8"], "server: dub needs an English audio track")
+    const skipsOf = async (id) => { const s = await p.findEpisodeServer({ id, number: 1, url: "" }, "Haifa CDN"); return [s.videoSources[0].url, "skips" in s ? s.skips : "none"] }
+    eq([await skipsOf("ch$sub"), await skipsOf("es$sub"), await skipsOf("en$sub")], [
+        ["https://x/ch.m3u8", [{ kind: "op", start: 0, end: 89.5 }, { kind: "ed", start: 1290, end: 1380 }, { kind: "preview", start: 1380, end: 1410 }]],
+        ["https://x/es.m3u8", "none"],
+        ["https://x/en.m3u8", "none"],
+    ], "server: opening, ending and preview chapters become skips by kind whatever their title, other and broken chapters are dropped, and an empty or missing list sends no skips")
 
     await ids(p, media(777777, "That Time I Got Reincarnated as a Slime Season 3"), false, "slime")
     await ids(p, media(777777, "That Time I Got Reincarnated as a Slime Season 3"), true, "slime")

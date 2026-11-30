@@ -113,7 +113,7 @@ class Provider implements AnimeProvider {
 
     async findEpisodeServer(episode: EpisodeDetails, _server: string): Promise<EpisodeServer> {
         const [eid, audio] = episode.id.split("$")
-        const e = await this.api<{ stream?: string; audio?: Track[]; subtitles?: Track[] }>(`/episodes/${encodeURIComponent(eid)}`)
+        const e = await this.api<{ stream?: string; audio?: Track[]; subtitles?: Track[]; chapters?: { start: number; end: number; kind: string }[] }>(`/episodes/${encodeURIComponent(eid)}`)
         if (!e.stream) throw this.fail("server", "Haifa CDN: this episode has no stream")
         if (audio === "dub" && !(e.audio || []).some((a) => this.english(a.language || a.label || ""))) {
             throw this.fail("server", "Haifa CDN: this episode has no English audio")
@@ -124,11 +124,18 @@ class Provider implements AnimeProvider {
         if (pick < 0) pick = tracks.findIndex((t) => !!t.default)
         if (pick < 0) pick = Math.max(0, tracks.findIndex(eng))
         const subs = tracks.map((t, i) => ({ id: String(i), url: t.url as string, language: (t.label || "").trim() || t.language || "Unknown", isDefault: i === pick }))
-        return {
+        const out: EpisodeServer = {
             server: "Haifa CDN",
             headers: {},
             videoSources: [{ url: e.stream, type: "m3u8", quality: "auto", subtitles: subs.filter((t) => t.isDefault).concat(subs.filter((t) => !t.isDefault)) }],
         }
+        const skips: NonNullable<EpisodeServer["skips"]> = []
+        for (const c of Array.isArray(e.chapters) ? e.chapters : []) {
+            const kind = !c ? null : c.kind === "opening" ? "op" : c.kind === "ending" ? "ed" : c.kind === "preview" ? "preview" : null
+            if (kind && skips.length < 10 && Number.isFinite(c.start) && Number.isFinite(c.end) && c.start >= 0 && c.end > c.start) skips.push({ kind, start: c.start, end: c.end })
+        }
+        if (skips.length) out.skips = skips
+        return out
     }
 
     private async library(): Promise<Series[]> {
