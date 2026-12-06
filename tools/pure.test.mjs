@@ -822,7 +822,7 @@ console.log("mkissa")
         const hits = []
         const mask = Buffer.from(p.mask, "hex")
         const wk = crypto.randomBytes(32)
-        const epoch = Math.floor((Date.now() - 86400000) / 604800000)
+        const epoch = Math.floor((Date.now() - 86400000) / p.epochMs)
         let crypt = o.crypt || 0
         const s = load("mkissa", {
             $store: store(mem),
@@ -836,8 +836,8 @@ console.log("mkissa")
                 if (o.status) return reply(o.status, {})
                 if (url.indexOf("/client-crypto/v1/bootstrap") !== -1) {
                     if (o.boot) return reply(o.boot[0], o.boot[1])
-                    const k1 = crypto.createHmac("sha256", mask).update("fiizIPFV0P:188").digest()
-                    const want = crypto.createHmac("sha256", k1).update(["188", epoch, "mkissa", "mkissa.to", "k7"].join("/")).digest("hex")
+                    const k1 = crypto.createHmac("sha256", mask).update("5QBMvTG:194").digest()
+                    const want = crypto.createHmac("sha256", k1).update(["k7", "mkissa", epoch, "194", "mkissa.to"].join("/")).digest("hex")
                     if (opts.headers["x-aa-boot"] !== want) return reply(403, { error: "invalid_boot_token" })
                     return reply(200, { epoch, switchAt: Date.now() + 86400000, partB: Buffer.from(wk.map((b, i) => b ^ mask[i])).toString("base64"), k: "k7" })
                 }
@@ -850,7 +850,7 @@ console.log("mkissa")
                     const d = crypto.createDecipheriv("aes-256-gcm", wk, t.subarray(1, 13))
                     d.setAuthTag(t.subarray(t.length - 16))
                     const req = JSON.parse(Buffer.concat([d.update(t.subarray(13, t.length - 16)), d.final()]).toString())
-                    if (req.qh !== crypto.createHash("sha256").update(body.query).digest("hex") || req.k !== "k7" || req.buildId !== "188") return reply(200, { errors: [{ message: "AA_CRYPTO_QUERY_MISMATCH" }] })
+                    if (req.qh !== crypto.createHash("sha256").update(body.query).digest("hex") || req.k !== "k7" || req.buildId !== "194") return reply(200, { errors: [{ message: "AA_CRYPTO_QUERY_MISMATCH" }] })
                     const ivo = crypto.randomBytes(12)
                     const e = crypto.createCipheriv("aes-256-gcm", wk, ivo)
                     const out = JSON.stringify({ episode: { episodeString: body.variables.episodeString, sourceUrls: o.sources } })
@@ -920,14 +920,14 @@ console.log("mkissa")
         return x.s.findEpisodeServer({ id: "a$sub$1", number: 1, url: "" }, "Auto").then(() => "returned", (e) => e).then((e) => [e, x.hits])
     }
     const BOOT = "https://api.mkissa.net/client-crypto/v1/bootstrap"
-    eq(await lookup({ boot: [404, { error: "unknown_build_id" }] }), ["mkissa: the site retired build 188 (bootstrap: unknown_build_id) - this extension needs an update", [BOOT]], "boot: a retired build is named from the bootstrap's own error, with no episode request")
+    eq(await lookup({ boot: [404, { error: "unknown_build_id" }] }), ["mkissa: the site retired build 194 (bootstrap: unknown_build_id) - this extension needs an update", [BOOT]], "boot: a retired build is named from the bootstrap's own error, with no episode request")
     eq([
         (await lookup({ boot: [403, { error: "invalid_boot_token" }] }))[0],
         (await lookup({ boot: [500, { error: "oops" }] }))[0],
         (await lookup({ boot: [502, "<html>bad gateway</html>"] }))[0],
         (await lookup({ boot: [200, { epoch: 1, partB: "AAAA" }] }))[0],
     ], [
-        "mkissa: the site rejected the build 188 boot token (invalid_boot_token) - this extension needs an update",
+        "mkissa: the site rejected the build 194 boot token (invalid_boot_token) - this extension needs an update",
         "mkissa: the handshake bootstrap answered 500 oops",
         "mkissa: the handshake bootstrap answered 502",
         "mkissa: the handshake bootstrap answered without a key",
@@ -937,7 +937,7 @@ console.log("mkissa")
     const expired = await lookup({ errors: "AA_CRYPTO_EXPIRED" })
     eq([expired[0], expired[1].filter((h) => h === "episode").length], ["mkissa: the site refused the sealed request (AA_CRYPTO_EXPIRED) - this extension needs an update", 2], "crypto: an expired answer gets the one retry, then is named")
     const garbled = await lookup({ garble: true })
-    eq([garbled[0], garbled[1].filter((h) => h === "episode").length], ["mkissa: the sealed answer did not open with the build 188 key - this extension needs an update", 2], "crypto: an answer that will not open is retried once, then named")
+    eq([garbled[0], garbled[1].filter((h) => h === "episode").length], ["mkissa: the sealed answer did not open with the build 194 key - this extension needs an update", 2], "crypto: an answer that will not open is retried once, then named")
     eq([
         (await lookup({ reject: "api.mkissa.net did not answer in time" }))[0],
         (await lookup({ reject: "api.mkissa.net refused the connection" }))[0],

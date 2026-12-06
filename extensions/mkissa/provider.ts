@@ -48,9 +48,10 @@ class Provider implements AnimeProvider {
     private baseUrl = this.cfg("baseUrl", "https://mkissa.to").replace(/\/+$/, "")
     private api = "https://api.mkissa.net"
     private player = "https://filelotion.fyi"
-    private build = "188"
-    private mask = "c1dd024b8fa5978ce1b091be1c99f3a34f60122dca3167321350eaaca4fbfbac"
-    private bootPrefix = "fiizIPFV0P:"
+    private build = "194"
+    private mask = "bf361698a6d16452c45e4275a207fcf4cca67dd1b1b4ca397cdd5e5375ddf400"
+    private bootPrefix = "5QBMvTG:"
+    private epochMs = 315360000000
     private lane = "k7"
     private cacheTtl = 900000
     private srcCacheTtl = 300000
@@ -370,16 +371,15 @@ class Provider implements AnimeProvider {
             const c = $store.get<Boot>(ck)
             if (c && c.key && Date.now() < c.switchAt - 60000) return c
         }
-        const week = 604800000
         const day = 86400000
         const now = Date.now()
-        const cur = Math.floor(now / week)
+        const cur = Math.floor(now / this.epochMs)
         const host = this.baseUrl.replace(/^[a-z]+:\/\//i, "").replace(/[\/:].*$/, "").replace(/^www\./, "").toLowerCase()
         const mask = this.unhexBytes(this.mask)
         const k1 = this.hmac(mask, this.utf8(this.bootPrefix + this.build))
         let why = ""
-        for (const epoch of now - cur * week < day && cur > 0 ? [cur - 1, cur] : [cur]) {
-            const token = this.hex(this.hmac(k1, this.utf8([this.build, epoch, "mkissa", host, this.lane].join("/"))))
+        for (const epoch of now - cur * this.epochMs < day && cur > 0 ? [cur - 1, cur] : [cur]) {
+            const token = this.hex(this.hmac(k1, this.utf8([this.lane, "mkissa", epoch, this.build, host].join("/"))))
             const res = await this.guarded(scope, `${this.api}/client-crypto/v1/bootstrap?buildId=${this.build}&k=${this.lane}`, { headers: { "x-aa-boot": token } })
             let j: any = null
             try {
