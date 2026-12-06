@@ -102,27 +102,16 @@ console.log("anikoto")
     eq([limited, rlErr], [1, "anikoto: too many requests right now - wait a minute and retry"], "episodes: a rate-limited site is asked once, not again through every mirror, and says so")
 
     const r429 = (status, body) => Promise.resolve({ ok: status >= 200 && status < 300, status, headers: {}, text: () => (typeof body === "string" ? body : JSON.stringify(body)), json: () => (typeof body === "string" ? JSON.parse(body) : body) })
-    const kept = load("anikoto", {
-        fetch: (url) => {
-            if (url.indexOf("/ajax/server?get=L2") !== -1) return r429(429, "")
-            if (url.endsWith("master.m3u8")) return r429(200, "#EXTM3U\nseg-1.ts\n")
-            if (url.endsWith("seg-1.ts")) return r429(206, "G@\x00\x10")
-            return r429(404, "")
-        },
-    })
-    kept.serverListDoc = async () => null
-    kept.collectServers = () => [{ name: "HD-2", linkId: "L1" }, { name: "HD-1", linkId: "L2" }]
-    const keptSources = kept.fetchSources
-    kept.fetchSources = function (id) { return id === "L1" ? Promise.resolve({ origin: "https://c.cdn", file: "https://c.cdn/a/master.m3u8", embedAudio: "", tracks: [] }) : keptSources.call(this, id) }
-    eq(await kept.findEpisodeServer({ id: "1,2$sub", number: 1, url: "" }, "Auto").then((s) => s.videoSources[0].url, (e) => e), "https://c.cdn/a/master.m3u8", "server: a 429 on a later candidate keeps the playable server already found")
-
-    const order = []
-    const site = load("anikoto", { fetch: (url) => (url.endsWith("master.m3u8") ? r429(200, "#EXTM3U\nseg-1.ts\n") : r429(206, "G@\x00\x10")) })
+    const site = load("anikoto", { fetch: (url) => (url.endsWith("master.m3u8") ? r429(200, "#EXTM3U\nseg-1.ts\n") : r429(404, "")) })
+    const asked = []
     site.serverListDoc = async () => null
     site.collectServers = () => [{ name: "HD-1", linkId: "L1" }, { name: "Vidstream-2", linkId: "L2" }]
-    site.fetchSources = (id) => { order.push(id); return Promise.resolve({ origin: "https://c.cdn", file: `https://c.cdn/${id}/master.m3u8`, embedAudio: "", tracks: [{ file: "https://c.cdn/e.vtt", label: "English" }] }) }
-    await site.findEpisodeServer({ id: "1,2$sub", number: 1, url: "" }, "Auto")
-    eq(order, ["L2"], "server: the site's Vidstream-2 is tried before HD-1, whose segments come TikTok-wrapped")
+    site.fetchSources = (id) => { asked.push(id); return Promise.resolve({ origin: "https://c.cdn", file: `https://c.cdn/${id}/master.m3u8`, embedAudio: "", tracks: [] }) }
+    const hd1 = await site.findEpisodeServer({ id: "1,2$sub", number: 1, url: "" }, "HD-1")
+    eq([hd1.server, hd1.videoSources[0].url, asked], ["HD-1", "https://c.cdn/L1/master.m3u8", ["L1"]], "server: a named server resolves only its own link and comes back under its own name")
+    eq(await site.findEpisodeServer({ id: "1,2$sub", number: 1, url: "" }, "HD-2").catch((e) => e), "HD-2 is not offered for this episode", "server: a server the site does not list for the episode fails without a request")
+    site.fetchSources = () => Promise.reject("anikoto: too many requests right now - wait a minute and retry")
+    eq(await site.findEpisodeServer({ id: "1,2$sub", number: 1, url: "" }, "Vidstream-2").catch((e) => e), "anikoto: too many requests right now - wait a minute and retry", "server: a rate limit is passed through as is")
 
     const found = load("anikoto", {
         $scannerUtils: { normalizeTitle: () => null, buildSmartSearchTitles: () => ({ titles: ["Show A", "Show A Alt"] }) },
@@ -241,7 +230,7 @@ console.log("anikoto: time budget")
             return Promise.resolve({ ok: true, status: 200, text: () => "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nindex-f1.m3u8\n" })
         },
     })
-    const { ok } = await p.isPlayable({ server: "Auto", headers: {}, videoSources: [{ url: "https://c.cdn/a/master.m3u8", type: "m3u8", quality: "default", subtitles: [] }] })
+    const ok = await p.isPlayable({ server: "Auto", headers: {}, videoSources: [{ url: "https://c.cdn/a/master.m3u8", type: "m3u8", quality: "default", subtitles: [] }] })
     eq(ok, true, "budget: a stream whose master loaded is kept when the clock runs out before the variants are checked")
 
     const q = load("anikoto", {
@@ -251,39 +240,17 @@ console.log("anikoto: time budget")
             return Promise.reject(new Error("i/o timeout"))
         },
     })
-    eq((await q.isPlayable({ server: "Auto", headers: {}, videoSources: [{ url: "https://c.cdn/a/master.m3u8", type: "m3u8", quality: "default", subtitles: [] }] })).ok, false, "budget: a stream whose first variant just failed is not kept because the clock ran out")
+    eq(await q.isPlayable({ server: "Auto", headers: {}, videoSources: [{ url: "https://c.cdn/a/master.m3u8", type: "m3u8", quality: "default", subtitles: [] }] }), false, "budget: a stream whose first variant just failed is not kept because the clock ran out")
 
     const learned = []
     const lp = load("anikoto", {
         $store: { get: () => undefined, set: (k, v) => { if (k === "anikoto:cdnhosts") learned.push(v.data[0]) }, remove() {}, has: () => false },
         fetch: () => Promise.resolve({ ok: true, status: 200, text: () => "#EXTM3U\n" }),
     })
-    for (const url of ["https://megap.x.top/0a4afc550434c2fa75a83a3fbdb408d0/b/master.m3u8", "https://fetch.y.top/anime/a/b/master.m3u8"]) {
-        await lp.isPlayable({ server: "Auto", headers: {}, videoSources: [{ url, type: "m3u8", quality: "default", subtitles: [] }] })
+    for (const [server, url] of [["HD-1", "https://megap.x.top/0a4afc550434c2fa75a83a3fbdb408d0/b/master.m3u8"], ["Vidstream-2", "https://fetch.y.top/anime/a/b/master.m3u8"], ["VidPlay", "https://0arx3.crystal.world/anime/a/b/master.m3u8"]]) {
+        await lp.isPlayable({ server, headers: {}, videoSources: [{ url, type: "m3u8", quality: "default", subtitles: [] }] })
     }
-    eq(learned, ["fetch.y.top"], "cdn: only hosts with the /anime/ layout are learned as subtitle and failover hosts")
-
-    const wrappedAs = async (seg, head) => {
-        const asked = []
-        const wp = load("anikoto", {
-            fetch: (url) => {
-                asked.push(url)
-                const body = url.indexOf("master") !== -1 ? "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv/index.m3u8\n" : url.indexOf("index") !== -1 ? "#EXTM3U\n#EXTINF:4.0,\n" + seg + "\n" : head
-                if (body instanceof Error) return Promise.reject(body)
-                return Promise.resolve(typeof body === "number" ? { ok: false, status: body, text: () => "" } : { ok: true, status: 200, text: () => body })
-            },
-        })
-        const { ok, wrapped } = await wp.isPlayable({ server: "Auto", headers: {}, videoSources: [{ url: "https://c.cdn/a/master.m3u8", type: "m3u8", quality: "default", subtitles: [] }] })
-        return [ok, wrapped, asked[2]]
-    }
-    eq([await wrappedAs("seg-1.jpg", "�PNG\r\n\x1a\n"), await wrappedAs("/s/seg-1.jpg", "G@\x00\x10"), await wrappedAs("https://img.cdn/x.image?sig=1", "�PNG\r\n\x1a\n")],
-        [[true, true, "https://c.cdn/a/v/seg-1.jpg"], [true, false, "https://c.cdn/s/seg-1.jpg"], [true, true, "https://img.cdn/x.image?sig=1"]],
-        "segments: a stream whose first segment is a PNG-wrapped TS is flagged, a plain TS is not, and the segment URL resolves relative, root-relative and absolute")
-    const heads = ["����\0\x10JF", "GIF89a\x01\0", "<html><h", "\0\0\0\x18styp", "\0\0��moof", "ID3\x04\0\0\0\0", "\0\0\0\x20emsg", "\0\0\0\x20ftyp", "\0\0\x01\x2csidx"]
-    eq((await Promise.all(heads.map((h) => wrappedAs("s.ts", h)))).map((r) => r[1]), [true, true, true, false, false, true, true, false, false],
-        "segments: only an MPEG-TS sync byte or an ftyp/styp/moof/sidx box counts as clean; JPEG, GIF, HTML, ID3 and other heads are disguised")
-    eq([(await wrappedAs("s.ts", 403))[1], (await wrappedAs("s.ts", new Error("i/o timeout")))[1]], [true, true], "segments: a first segment that cannot be read is not counted as clean")
-    eq((await wrappedAs("#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:4.0,\ns.ts", "�PNG\r\n\x1a\n"))[1], false, "segments: encrypted streams are not probed")
+    eq(learned, ["fetch.y.top"], "cdn: only MegaPlay hosts with the /anime/ layout are learned as subtitle and failover hosts, never VidPlay's")
 }
 
 console.log("anikoto: enc resolve cost")
@@ -362,7 +329,8 @@ console.log("anikoto: megaplay by AniList id")
                 }
                 const m = /\/stream\/(ani|mal)\/\d+\/(\d+)\//.exec(url)
                 if (m) return down ? Promise.reject(new Error("i/o timeout")) : reply(200, +m[2] <= (m[1] === "mal" ? o.mal || 0 : aired) ? `<div id="megaplay-player" data-id="f${m[2]}"></div>` : "<title>Error - MegaPlay</title>")
-                if (url.indexOf("getSources") !== -1) return o.src ? reply(o.src, "") : reply(200, { sources: [{ file: "https://c.cdn/anime/a/master.m3u8" }], tracks: [{ file: "https://c.cdn/anime/a/eng.vtt", label: "English" }] })
+                const cdn = o.same ? "a" : (/[?&]s=(\w+)/.exec(url) || [])[1] || (url.indexOf("vidtube.site") !== -1 ? "vp" : "a")
+                if (url.indexOf("getSources") !== -1) return o.src ? reply(o.src, "") : reply(200, { sources: [{ file: `https://c.cdn/anime/${cdn}/master.m3u8` }], tracks: [{ file: `https://c.cdn/anime/${cdn}/eng.vtt`, label: "English" }] })
                 if (url.endsWith("master.m3u8")) return reply(200, "#EXTM3U\nseg-1.ts\n")
                 if (url.endsWith("seg-1.ts")) return reply(206, "G@\x00\x10")
                 return reply(404, "")
@@ -391,7 +359,7 @@ console.log("anikoto: megaplay by AniList id")
     const malOnly = mega(0, false, { mal: 12, al: { episodes: 12 } })
     const viaMal = await malOnly.p.search({ query: "Show", dub: false, media: { ...media, idMal: 70 } })
     const malEps = await malOnly.p.findEpisodes(viaMal[0].id)
-    const malGot = await malOnly.p.findEpisodeServer({ id: malEps[2].id, number: 3, url: "" }, "Auto")
+    const malGot = await malOnly.p.findEpisodeServer({ id: malEps[2].id, number: 3, url: "" }, "Vidstream-2")
     eq([viaMal[0].id, viaMal[0].url, malEps.length, malEps[2].id, malGot.videoSources[0].url, malOnly.hits.filter((h) => /^\/stream\/(ani|mal)\//.test(h))], ["mp:m70$sub$ec12$pt0", "https://megaplay.buzz/stream/mal/70/1/sub", 12, "mp:m70:3$sub", "https://c.cdn/anime/a/master.m3u8", ["/stream/ani/7/1/sub", "/stream/mal/70/1/sub", "/stream/mal/70/12/sub", "/stream/mal/70/3/sub"]], "megaplay: a title MegaPlay maps only by MAL id is found, listed and played through the MAL route")
     const malLong = mega(0, false, { mal: 100, al: { episodes: null, nextAiringEpisode: { episode: 101 } } })
     eq([(await malLong.p.findEpisodes("mp:m70$sub$pt0")).length, malLong.hits], [100, ["anilist", "by mal", "/stream/mal/70/100/sub"]], "megaplay: a MAL-route title with no count asks AniList by MAL id")
@@ -409,12 +377,25 @@ console.log("anikoto: megaplay by AniList id")
     }
 
     const s = mega(12)
-    const got = await s.p.findEpisodeServer({ id: "mp:7:3$sub", number: 3, url: "" }, "Auto")
-    eq([got.videoSources[0].url, got.headers.Referer, got.videoSources[0].subtitles.length, s.hits.slice(0, 2), s.hits.some((h) => h.indexOf("anikoto") !== -1 || h.indexOf("s=tcdn") !== -1)], ["https://c.cdn/anime/a/master.m3u8", "https://megaplay.buzz/", 1, ["/stream/ani/7/3/sub", "/stream/getSourcesNew?id=f3"], false], "megaplay: an episode plays straight from its MegaPlay player via Vidstream-2 first, never touching the site's server list or HD-1")
+    const got = await s.p.findEpisodeServer({ id: "mp:7:3$sub", number: 3, url: "" }, "Vidstream-2")
+    eq([got.server, got.videoSources[0].url, got.headers, got.videoSources[0].subtitles.length, s.hits], ["Vidstream-2", "https://c.cdn/anime/a/master.m3u8", { Referer: "https://megaplay.buzz/", Origin: "https://megaplay.buzz" }, 1, ["/stream/ani/7/3/sub", "/stream/getSourcesNew?id=f3", "https://c.cdn/anime/a/master.m3u8"]], "megaplay: Vidstream-2 plays straight from its MegaPlay player, never touching the site's server list or the other servers")
+    const each = []
+    for (const name of s.p.getSettings().episodeServers) {
+        const r = await s.p.findEpisodeServer({ id: "mp:7:3$sub", number: 3, url: "" }, name)
+        each.push([r.server, r.videoSources[0].url, r.headers.Origin || "-"])
+    }
+    eq(each, [["Vidstream-2", "https://c.cdn/anime/a/master.m3u8", "https://megaplay.buzz"], ["HD-2", "https://c.cdn/anime/bcdn/master.m3u8", "https://megaplay.buzz"], ["VidPlay", "https://c.cdn/anime/vp/master.m3u8", "-"], ["HD-1", "https://c.cdn/anime/tcdn/master.m3u8", "https://megaplay.buzz"]], "megaplay: every declared server resolves its own CDN, VidPlay from vidtube.site with Referer only so its quality ladder is kept")
+    eq(s.hits.filter((h) => h.indexOf("vidtube.site") !== -1), ["https://vidtube.site/stream/ani/7/3/sub", "https://vidtube.site/stream/getSourcesNew?id=f3"], "megaplay: VidPlay asks vidtube.site with the same AniList route")
+
+    const twin = mega(12, false, { same: true })
+    const twins = []
+    for (const name of twin.p.getSettings().episodeServers) twins.push(await twin.p.findEpisodeServer({ id: "mp:7:3$sub", number: 3, url: "" }, name).then((r) => r.server, (e) => e))
+    eq(twins, ["Vidstream-2", "HD-2 serves the same stream as Vidstream-2", "VidPlay serves the same stream as Vidstream-2", "HD-1 serves the same stream as Vidstream-2"], "megaplay: a server that lands on the same stream as an earlier one is left out instead of listed twice")
+    eq(await mega(12).p.findEpisodeServer({ id: "mp:7:3$sub", number: 3, url: "" }, "Auto").catch((e) => e), "Auto is not offered for this episode", "megaplay: an undeclared server name fails without a request")
 
     const broken = mega(12, false, { src: 500 })
-    const brokenErr = await broken.p.findEpisodeServer({ id: "mp:7:3$sub", number: 3, url: "" }, "Auto").catch((e) => e)
-    eq([brokenErr, broken.hits.length, broken.hits.filter((h) => h.indexOf("/stream/ani/7/3/sub") === 0)], ["no playable server found for this episode — HD-1: the player's source API failed with HTTP 500 (down on the player's side; retry later)", 10, ["/stream/ani/7/3/sub", "/stream/ani/7/3/sub?s=tcdn"]], "megaplay: a source API answering 500 is named as the player's fault and the player is not rescanned for a moved endpoint")
+    const brokenErr = await broken.p.findEpisodeServer({ id: "mp:7:3$sub", number: 3, url: "" }, "HD-1").catch((e) => e)
+    eq([brokenErr, broken.hits.filter((h) => h.indexOf("/stream/ani/7/3/sub") === 0)], ["HD-1: the player's source API failed with HTTP 500 (down on the player's side; retry later)", ["/stream/ani/7/3/sub?s=tcdn"]], "megaplay: a source API answering 500 is named as the player's fault and the player is not rescanned for a moved endpoint")
 }
 
 console.log("anizone")

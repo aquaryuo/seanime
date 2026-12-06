@@ -110,7 +110,7 @@ class Provider implements AnimeProvider {
 
     getSettings(): Settings {
         return {
-            episodeServers: ["Auto"],
+            episodeServers: ["Vidstream-2", "HD-2", "VidPlay", "HD-1"],
             supportsDub: true,
         }
     }
@@ -532,7 +532,7 @@ class Provider implements AnimeProvider {
     }
 
     async findEpisodeServer(episode: EpisodeDetails, server: string): Promise<EpisodeServer> {
-        this.deadline = Date.now() + 75000
+        this.deadline = Date.now() + 12000
         this.baseUrl = this.candidateBases()[0]
         const parsed = this.splitMeta(episode.id)
         const dataIds = parsed.base
@@ -540,61 +540,32 @@ class Provider implements AnimeProvider {
         const mp = /^mp:(m?\d+):(\d+)$/.exec(dataIds)
         const mpUrl = mp ? this.mpUrl(mp[1], parseInt(mp[2], 10), audio) : ""
 
-        const groups = audio === "dub" ? ["dub"] : ["sub", "hsub"]
-        const KNOWN_SERVERS = ["Vidstream-2", "HD-2", "HD-1"]
         const candidates = mp
-            ? [{ name: "Vidstream-2", linkId: mpUrl }, { name: "HD-1", linkId: `${mpUrl}?s=tcdn` }]
-            : this.collectServers(await this.serverListDoc(dataIds), groups)
-                  .filter((c) => KNOWN_SERVERS.indexOf(c.name) !== -1)
-                  .sort((a, b) => KNOWN_SERVERS.indexOf(a.name) - KNOWN_SERVERS.indexOf(b.name))
+            ? [{ name: "Vidstream-2", linkId: mpUrl }, { name: "HD-2", linkId: `${mpUrl}?s=bcdn` }, { name: "VidPlay", linkId: mpUrl.replace("https://megaplay.buzz/", "https://vidtube.site/") }, { name: "HD-1", linkId: `${mpUrl}?s=tcdn` }]
+            : this.collectServers(await this.serverListDoc(dataIds), audio === "dub" ? ["dub"] : ["sub", "hsub"])
         if (candidates.length === 0) throw this.fail("server", audio === "dub" ? "no dub is available for this episode" : "no server available for this episode")
+        const c = candidates.filter((x) => x.name === server)[0]
+        if (!c) throw this.fail("server", `${server} is not offered for this episode`)
 
-        const wantSubs = this.loadSubtitles !== "disabled"
-        let playableNoSubs: EpisodeServer | undefined
-        let wrappedFallback: EpisodeServer | undefined
-        let lastReason = ""
-        const seenUrl: { [key: string]: boolean } = {}
-        const tried: string[] = []
-        for (const c of candidates) {
-            if (this.outOfTime()) break
-            tried.push(c.linkId)
-            let resolved: EpisodeServer | undefined
-            try {
-                resolved = await this.resolveServer(c.linkId, c.name, audio)
-            } catch (e) {
-                if (e === this.busy) {
-                    if (playableNoSubs || wrappedFallback) break
-                    throw e
-                }
-                lastReason = String(e)
-            }
-            if (!resolved) continue
-            const sourceUrl = resolved.videoSources[0].url
-            if (seenUrl[`#${sourceUrl}`]) continue
-            seenUrl[`#${sourceUrl}`] = true
-            resolved.server = "Auto"
-            const playable = await this.isPlayable(resolved, !playableNoSubs)
-            if (playable.ok) {
-                if (playable.wrapped) {
-                    if (!wrappedFallback) wrappedFallback = resolved
-                    continue
-                }
-                if (!wantSubs || resolved.videoSources[0].subtitles.length > 0) {
-                    await this.alignSubtitleHost(resolved)
-                    return resolved
-                }
-                if (!playableNoSubs) playableNoSubs = resolved
-            }
+        let resolved: EpisodeServer
+        try {
+            resolved = await this.resolveServer(c.linkId, c.name, audio)
+        } catch (e) {
+            throw e === this.busy ? e : this.fail("server", String(e))
         }
-        if (playableNoSubs) return playableNoSubs
-        if (wrappedFallback) {
-            await this.alignSubtitleHost(wrappedFallback)
-            return wrappedFallback
+        const names = this.getSettings().episodeServers
+        for (const e of candidates) {
+            if (names.indexOf(e.name) === -1 || names.indexOf(e.name) >= names.indexOf(c.name)) continue
+            const prev = this.readCache<Sources>(`anikoto:src:${e.linkId}`, this.serverCacheTtl)
+            if (prev && prev.file === resolved.videoSources[0].url) throw `${c.name} serves the same stream as ${e.name}`
         }
-        for (const id of tried) $store.remove(`anikoto:src:${id}`)
-        $store.remove(`anikoto:slist:${dataIds}`)
-        const hint = this.solverEnabled() ? "" : "; if sources are Cloudflare-protected, enable the custom solver in settings (a FlareSolverr-compatible solver)"
-        throw this.fail("server", "no playable server found for this episode" + (lastReason ? ` — ${lastReason}` : hint))
+        if (!(await this.isPlayable(resolved))) {
+            $store.remove(`anikoto:src:${c.linkId}`)
+            const hint = this.solverEnabled() ? "" : "; if sources are Cloudflare-protected, enable the custom solver in settings (a FlareSolverr-compatible solver)"
+            throw this.fail("server", `${c.name} did not serve a playable stream${hint}`)
+        }
+        await this.alignSubtitleHost(resolved)
+        return resolved
     }
 
     private sourcePaths(origin: string): string[] {
@@ -708,7 +679,7 @@ class Provider implements AnimeProvider {
             const subtitles = this.buildSubtitles(got.tracks)
             return {
                 server: serverName,
-                headers: { Referer: `${got.origin}/`, Origin: got.origin },
+                headers: serverName === "VidPlay" ? { Referer: `${got.origin}/` } : { Referer: `${got.origin}/`, Origin: got.origin },
                 videoSources: [
                     {
                         url: got.file,
@@ -725,43 +696,43 @@ class Provider implements AnimeProvider {
         }
     }
 
-    private async isPlayable(server: EpisodeServer, allowSolver: boolean = true): Promise<{ ok: boolean; wrapped: boolean }> {
-        const no = { ok: false, wrapped: false }
+    private async isPlayable(server: EpisodeServer): Promise<boolean> {
         const src = server.videoSources[0]
-        if (!src || !src.url) return no
+        if (!src || !src.url) return false
+        const megaplay = server.server !== "VidPlay"
         try {
             const origHeaders = server.headers
             const pre = this.readCache<{ cookie: string; ua: string }>(`anikoto:cf:${this.hostOf(src.url)}`, 1200000)
             if (pre) server.headers = this.withClearance(origHeaders, pre)
             let body = await this.fetchPlaylist(src.url, server.headers)
-            if (body === undefined && allowSolver && this.solverEnabled() && !this.outOfTime()) {
+            if (body === undefined && this.solverEnabled() && !this.outOfTime()) {
                 const cl = await this.solverClearance(src.url)
                 if (cl) {
                     server.headers = this.withClearance(origHeaders, cl)
                     body = await this.fetchPlaylist(src.url, server.headers)
                 }
             }
-            if (body === undefined) {
+            if (body === undefined && megaplay) {
                 const swapped = await this.playableOnKnownHost(src.url, server.headers)
                 if (swapped) {
                     src.url = swapped.url
                     body = swapped.body
                 }
             }
-            if (body === undefined) return no
-            if (/^https?:\/\/[^/]+\/anime\//.test(src.url)) this.rememberCdnHost(this.hostOf(src.url))
+            if (body === undefined) return false
+            if (megaplay && /^https?:\/\/[^/]+\/anime\//.test(src.url)) this.rememberCdnHost(this.hostOf(src.url))
             const variants = this.variantLevelUrls(body, src.url)
-            if (variants.length === 0) return { ok: true, wrapped: await this.disguised(body, src.url, server.headers) }
+            if (variants.length === 0) return true
             for (const v of variants) {
-                if (this.outOfTime()) return { ok: v === variants[0], wrapped: false }
+                if (this.outOfTime()) return v === variants[0]
                 try {
                     const r = await fetch(v, { headers: server.headers })
-                    if (r.ok) return { ok: true, wrapped: await this.disguised(r.text(), v, server.headers) }
+                    if (r.ok) return true
                 } catch (_e) {}
             }
-            return no
+            return false
         } catch (_e) {
-            return no
+            return false
         }
     }
 
@@ -937,19 +908,6 @@ class Provider implements AnimeProvider {
     private hostOf(u: string): string {
         const m = u.match(/^https?:\/\/([^/]+)/i)
         return m ? m[1].toLowerCase() : ""
-    }
-
-    private async disguised(playlist: string, url: string, headers: { [k: string]: string }): Promise<boolean> {
-        if (/#EXT-X-KEY:METHOD=(?!NONE)/.test(playlist)) return false
-        const seg = playlist.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && l.charAt(0) !== "#")[0]
-        if (!seg) return false
-        const abs = /^https?:\/\//i.test(seg) ? seg : seg.charAt(0) === "/" ? this.originOf(url) + seg : url.replace(/[?#].*$/, "").replace(/[^/]*$/, "") + seg
-        try {
-            const r = await fetch(abs, { headers: Object.assign({ Range: "bytes=0-7" }, headers), timeout: this.timeLeft() })
-            return !/^(?:G(?!IF8)|[\s\S]{1,4}(?:ftyp|styp|moof|sidx))/.test(r.ok ? r.text().slice(0, 8) : "")
-        } catch (_e) {
-            return true
-        }
     }
 
     private variantLevelUrls(master: string, masterUrl: string): string[] {
