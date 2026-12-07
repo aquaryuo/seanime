@@ -11,6 +11,9 @@ This is the `gate` branch: [Seanime](https://seanime.rahim.app) extensions and p
 | `haifacdn` | onlinestream provider | a private library; needs an API key from its owner |
 | `animelok` | onlinestream provider | animelok.cc; multi-language dubs only |
 | `animepahe` | onlinestream provider | animepahe; needs a FlareSolverr-compatible Cloudflare solver to load anything |
+| `miruro` | onlinestream provider | miruro.cx; Soft Sub, Hard Sub and Dub, matched by AniList id |
+| `aniwaves` | onlinestream provider | aniwaves.tv; hard-sub and dub only |
+| `flixcloud` | onlinestream provider | FlixCloud MKVs listed on Re:ANIME; Japanese audio, about 1 GB an episode, not Safari; a daily download cap |
 | `hanime` | onlinestream provider | hanime.tv; 18+ |
 | `hentaicity` | onlinestream provider | hentaicity.com; 18+ |
 | `hentaihaven` | onlinestream provider | hentaihaven.xxx; 18+; older episodes on dead mirrors don't play |

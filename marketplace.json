@@ -26,6 +26,32 @@
     "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/animepahe/manifest.json"
   },
   {
+    "id": "aq-aniwaves",
+    "name": "aniwaves",
+    "version": "0.1.0",
+    "description": "Only aniwaves compatibility layer you'll ever need. Vidplay plays hard-sub and dub HLS up to 1080p; DatSaV adds 720p/480p/360p mp4 on newer releases.",
+    "author": "aquaryuo",
+    "type": "onlinestream-provider",
+    "language": "typescript",
+    "lang": "en",
+    "icon": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/aniwaves/icon.png",
+    "website": "https://aniwaves.tv",
+    "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/aniwaves/manifest.json"
+  },
+  {
+    "id": "aq-flixcloud",
+    "name": "FlixCloud",
+    "version": "0.1.0",
+    "description": "FlixCloud releases as listed on Re:ANIME, matched by AniList id. Plays FlixCloud's MKV of each release (Japanese audio, the release's subtitle tracks) in Chromium-based players and Firefox 145+, not Safari; an episode streams about 1 GB. FlixCloud's download server has a daily request cap and can be unavailable until 00:00 UTC.",
+    "author": "aquaryuo",
+    "type": "onlinestream-provider",
+    "language": "typescript",
+    "lang": "en",
+    "icon": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/flixcloud/icon.png",
+    "website": "https://reanime.cz",
+    "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/flixcloud/manifest.json"
+  },
+  {
     "id": "aq-haifacdn",
     "name": "Haifa CDN",
     "version": "0.1.6",
@@ -75,5 +101,18 @@
     "icon": "https://hentaihaven.xxx/favicon.png",
     "website": "https://hentaihaven.xxx",
     "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/hentaihaven/manifest.json"
+  },
+  {
+    "id": "aq-miruro",
+    "name": "Miruro",
+    "version": "0.1.0",
+    "description": "Miruro's own copies, matched by AniList id. Soft Sub carries every subtitle language (and on many titles every audio language), Hard Sub has English burned in, Dub is the English dub (MegaPlay's copy when Miruro's own would start in Japanese).",
+    "author": "aquaryuo",
+    "type": "onlinestream-provider",
+    "language": "typescript",
+    "lang": "en",
+    "icon": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/miruro/icon.png",
+    "website": "https://miruro.cx",
+    "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/miruro/manifest.json"
   }
 ]

@@ -1469,6 +1469,642 @@ console.log("hentaihaven")
         "hh: every request uses the plain client with a User-Agent, and the one server is named after the site with no dub")
 }
 
+console.log("miruro")
+{
+    const devalue = (root) => {
+        const vals = []
+        const put = (v) => {
+            if (v === undefined) return -1
+            const i = vals.length
+            vals.push(null)
+            if (v && v.__chunk !== undefined) vals[i] = ["Promise", put(v.__chunk)]
+            else if (Array.isArray(v)) vals[i] = v.map(put)
+            else if (v && typeof v === "object") {
+                const o = {}
+                for (const k in v) o[k] = put(v[k])
+                vals[i] = o
+            } else vals[i] = v
+            return i
+        }
+        put(root)
+        return vals
+    }
+    const skBody = (page, chunks = {}) =>
+        [JSON.stringify({ type: "data", nodes: [{ type: "data", data: devalue({ branding: 1 }), uses: {} }, { type: "data", data: devalue(page), uses: {} }] })]
+            .concat(Object.keys(chunks).map((id) => JSON.stringify({ type: "chunk", id: +id, data: devalue(chunks[id]) })))
+            .join("\n") + "\n"
+    const H = { Origin: "https://ultracloud.cc", Referer: "https://ultracloud.cc/" }
+    const sunTrack = (track, ep, subs = []) => ({
+        track,
+        providers: [
+            { provider: "bee", servers: [{ server: "HD-1", headers: { Referer: "https://megaplay.buzz/" }, streams: [{ url: `https://megap.example/${track}/${ep}/master.m3u8`, format: "hls" }] }], subtitles: [{ language: "en", label: "English", file: `https://mgstatic.example/${track}${ep}.vtt`, default: true }] },
+            {
+                provider: "sun",
+                servers: [
+                    { server: `icarus-${ep}-1`, headers: H, streams: [{ url: `https://cove.example/m/${track}${ep}.m3u8`, format: "hls" }] },
+                    { server: `cf01a1${ep}abc-cloudflare-${ep}`, headers: H, streams: [{ url: `https://clear.example/m/${track}${ep}.m3u8`, format: "hls" }] },
+                    { server: `vault-7-direct-${ep}`, headers: H, streams: [{ url: `https://vault-7.example/m/${track}${ep}.m3u8`, format: "hls" }] },
+                ],
+                subtitles: subs,
+            },
+        ],
+    })
+    const show = {
+        id: "wHWR9m4VQ8GLW4GP9_ZTblQXn9f0phB8",
+        slug: "sousou-no-frieren",
+        counts: { raw: 4, sub: 4, dub: 2 },
+        episodes: [1, 2, 2, 3, 3.5, 4].map((n) => ({ id: String(n), number: n, title: `Ep ${n}`, filler: false })),
+    }
+    const engSubs = [
+        { language: "id", label: "Indonesian (Indonesia, Bahasa Indonesia - Indonesian)", file: "https://cove.example/a/id.jpeg", format: "vtt", default: false },
+        { language: "en", label: "English (United States, Forced)", file: "https://cove.example/a/enf.jpeg", format: "vtt", default: false },
+        { language: "en", label: "English (United States)", file: "https://cove.example/a/en.jpeg", format: "vtt", default: true },
+        { language: "en", label: "English (United States)", file: "https://cove.example/a/en.jpeg", format: "vtt", default: true },
+        { language: "zh", label: "Chinese (China, 中文 普通话 - Chinese Mandarin, Mainland)", file: "https://cove.example/a/zh.jpeg", format: "vtt", default: false },
+        { language: "fi", label: "Filipino (Philippines, Filipino - Filipino, Forced)", file: "https://cove.example/a/fif.jpeg", format: "vtt", default: false },
+        { language: "xx", label: "Broken", file: "/a/rel.jpeg", format: "vtt", default: false },
+    ]
+    const mkMiruro = (o = {}) => {
+        const store = new Map()
+        const hits = []
+        const logs = []
+        const text = (body, status = 200) => Promise.resolve({ ok: status < 400, status, url: "", cookies: {}, headers: {}, text: () => body, json: () => JSON.parse(body) })
+        const prov = load("miruro", {
+            console: { log() {}, info() {}, warn: (s) => logs.push("warn " + s), error: (s) => logs.push("error " + s) },
+            Date: o.clock ? { now: () => o.clock.t } : Date,
+            $store: { get: (k) => store.get(k), set: (k, v) => store.set(k, JSON.parse(JSON.stringify(v))), remove: (k) => store.delete(k), has: (k) => store.has(k) },
+            fetch: (url, init) => {
+                hits.push({ url, headers: (init && init.headers) || {} })
+                if (o.clock) o.clock.t += o.clock.step
+                if (o.down) return Promise.reject(new Error(`Get "${url}": dial tcp: lookup miruro.cx: no such host`))
+                const s = /^https:\/\/miruro\.cx\/search\/__data\.json\?q=(.*)$/.exec(url)
+                if (s) {
+                    if (o.status) return text("<html>blocked</html>", o.status)
+                    if (o.html) return text("<!doctype html><html></html>")
+                    const q = decodeURIComponent(s[1])
+                    const other = { id: "_other", external_ids: { anilist: ["182255"], mal: ["59978"] }, title: { romaji: "Sousou no Frieren 2nd Season", english: null }, episode_counts: { raw: 10, sub: 10, dub: 10 } }
+                    const mine = { id: show.id, external_ids: { anilist: ["154587"], mal: ["52991"] }, title: { romaji: "Sousou no Frieren", english: "Frieren: Beyond Journey's End" }, episode_counts: show.counts }
+                    const items = q === (o.findBy || "Frieren: Beyond Journey's End") ? [other, o.noAnilist ? { ...mine, external_ids: { mal: ["52991"] } } : mine] : [other]
+                    return text(skBody({ mode: "anime", items: o.searchError ? [] : items, hasMore: false, error: o.searchError || null }))
+                }
+                const w = /^https:\/\/miruro\.cx\/watch\/([^/]+)\/([^/]+)\/__data\.json\?ep=(\d+)$/.exec(url)
+                if (w) {
+                    const ep = +w[3]
+                    if (w[1] !== show.id) return text(JSON.stringify({ type: "data", nodes: [{ type: "data", data: devalue({ branding: 1 }) }, { type: "error", error: { message: "Not Found" }, status: 404 }] }) + "\n")
+                    const last = show.episodes[show.episodes.length - 1].number
+                    if (w[2] !== show.slug || ep > last) return text(JSON.stringify({ type: "redirect", location: `/watch/${show.id}/${show.slug}?ep=${Math.min(ep, last)}` }))
+                    const subs = ep === 3 ? Array.from({ length: 60 }, (_x, i) => ({ language: "en", label: `English ${i}`, file: `https://cove.example/a/s${i}.jpeg`, format: "vtt", default: false })) : engSubs
+                    const dubTrack = sunTrack("dub", ep, engSubs)
+                    if (o.noSunDub) dubTrack.providers = dubTrack.providers.filter((p) => p.provider !== "sun")
+                    const tracks = [sunTrack("ssub", ep, subs.concat(o.extraSubs || [])), sunTrack("sub", ep)].concat(ep <= (o.dubUpTo || show.counts.dub) ? [dubTrack] : []).filter((t) => !(o.noHard && t.track === "sub"))
+                    if (o.renamed) return text(skBody({ media: { id: show.id, episodeCounts: show.counts }, episodes: { list: [] }, sources: { list: [] } }))
+                    const body = skBody({ media: { id: show.id, episodeCounts: show.counts }, episodesData: { __chunk: 1 }, sourcesData: { __chunk: 2 }, episodeNumber: ep }, { 1: { episodes: show.episodes, currentEpisode: null }, 2: { episodeNumber: ep, tracks } })
+                    const broken = o.chunkError && o.chunkError(ep)
+                    return text(broken ? body.split("\n").map((l) => (l.indexOf(`{"type":"chunk","id":${broken},`) === 0 ? JSON.stringify({ type: "chunk", id: broken, error: devalue({ message: "Internal Error" }) }) : l)).join("\n") : body)
+                }
+                const m = /^https:\/\/([^/]+)\/m\/(\w+)\.m3u8$/.exec(url)
+                if (m) {
+                    if ((o.dead || []).includes(m[1])) return text("forbidden", 403)
+                    if (init.headers.Origin !== H.Origin || init.headers.Referer !== H.Referer) return text("forbidden", 403)
+                    const ja = o.jaDub && /^dub/.test(m[2]) ? '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",LANGUAGE="en",DEFAULT=YES,URI="a/en.m3u8"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="Japanese",LANGUAGE="ja",DEFAULT=NO,URI="a/ja.m3u8"\n' : ""
+                    return text(`#EXTM3U\n${ja}#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1920x1080${ja ? ',AUDIO="aud"' : ""}\r\nv/${m[2]}.m3u8\n`)
+                }
+                if (/^https:\/\/[^/]+\/m\/v\/\w+\.m3u8$/.test(url)) return text(o.emptyVariant ? "#EXTM3U\n#EXT-X-ENDLIST\n" : "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nhttps://cove.example/a/seg0.jpg\n#EXT-X-ENDLIST\n")
+                if (/^https:\/\/megap\.example\/\w+\/\d+\/master\.m3u8$/.test(url)) return text(`#EXTM3U\n${o.beeJa ? '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Japanese",LANGUAGE="ja",DEFAULT=YES,URI="ja.m3u8"\n' : ""}#EXT-X-STREAM-INF:BANDWIDTH=1\nindex.m3u8\n`)
+                if (/^https:\/\/megap\.example\/\w+\/\d+\/index\.m3u8$/.test(url)) return text("#EXTM3U\n#EXTINF:5,\nseg-1.ts\n#EXT-X-ENDLIST\n")
+                const sub = /^https:\/\/([^/]+)\/a\/(\w+)\.jpeg$/.exec(url)
+                if (sub && !(o.dead || []).includes(sub[1])) return text(sub[2] === "enf" ? (o.shortSrt ? "1\n00:01:55,000 --> 00:01:57,000\nPAST X AND X FUTURE\n\n2\n00:02:00,000 --> 00:02:02,000\nHUNTER\n" : "[Script Info]\nTitle: signs\n") : "WEBVTT\n\n")
+                return text("", 404)
+            },
+        })
+        prov.hits = hits
+        prov.logs = logs
+        prov.store = store
+        return prov
+    }
+    const frieren = (dub = false) => ({ query: "Frieren", dub, media: { id: 154587, idMal: 52991, romajiTitle: "Sousou no Frieren", englishTitle: "Frieren: Beyond Journey's End", episodeCount: 28, synonyms: [], isAdult: false } })
+    const err = (p) => p.then(() => "no error", (e) => String(e))
+    const ep = (n, audio = "sub", slug = show.slug) => ({ id: `${show.id}$${slug}$${n}$${audio}`, number: n, url: "" })
+    const site = (p) => p.hits.filter((h) => h.url.indexOf("https://miruro.cx/") === 0).map((h) => h.url.replace("https://miruro.cx", ""))
+
+    eq(load("miruro").getSettings(), { episodeServers: ["Soft Sub", "Hard Sub", "Dub"], supportsDub: true }, "miruro: three stable servers, best first, and dub support")
+
+    const mir = mkMiruro()
+    const found = await mir.search(frieren())
+    eq(found, [{ id: `${show.id}$sub`, title: "Frieren: Beyond Journey's End", url: `https://miruro.cx/watch/${show.id}`, subOrDub: "both" }], "miruro: search matches the AniList id exactly, skipping the sequel listed first")
+    eq(site(mir), ["/search/__data.json?q=Sousou%20no%20Frieren", "/search/__data.json?q=Frieren%3A%20Beyond%20Journey's%20End"], "miruro: a romaji search without the id falls through to the English title")
+    eq(mir.hits.every((h) => !Object.keys(h.headers).some((k) => /user-agent/i.test(k))), true, "miruro: no request sets its own User-Agent")
+    eq([await mir.search({ ...frieren(), query: "Frieren: Beyond Journey's End" }), site(mir).length], [found, 2], "miruro: Seanime's second search, by English title, is answered from the cache")
+    eq((await mkMiruro({ noAnilist: true }).search(frieren())).map((r) => r.id), [`${show.id}$sub`], "miruro: an entry without an AniList id is matched by its MAL id")
+    const lost = mkMiruro({ findBy: "nothing" })
+    eq([await lost.search(frieren()), await lost.search(frieren()), site(lost).length], [[], [], 3], "miruro: no entry with the id is no result, not a title guess, and the miss is cached")
+    const manual = (dub) => ({ query: "frieren: beyond journey's end", dub, media: { id: 0, synonyms: [], isAdult: false } })
+    eq((await mkMiruro({ findBy: "frieren: beyond journey's end" }).search(manual(false))).map((r) => [r.id, r.title, r.subOrDub]), [["_other$sub", "Sousou no Frieren 2nd Season", "both"], [`${show.id}$sub`, "Frieren: Beyond Journey's End", "both"]], "miruro: a manual search without a media id lists the site's results for the query")
+    show.counts = { raw: 4, sub: 4, dub: 0 }
+    eq((await mkMiruro({ findBy: "frieren: beyond journey's end" }).search(manual(true))).map((r) => r.id), ["_other$dub"], "miruro: a manual dub search lists only entries with a dub")
+    show.counts = { raw: 4, sub: 4, dub: 2 }
+    eq((await mkMiruro().search(frieren(true))).map((r) => r.id), [`${show.id}$dub`], "miruro: a dub search keys the result as dub")
+    show.counts = { raw: 4, sub: 4, dub: 0 }
+    eq(await mkMiruro().search(frieren(true)), [], "miruro: a title whose dub count is 0 is no dub result")
+    show.counts = { raw: 4, sub: 4, dub: null }
+    const unknownDub = mkMiruro({ dubUpTo: 2 })
+    eq((await unknownDub.search(frieren(true))).map((r) => [r.id, r.subOrDub]), [[`${show.id}$dub`, "sub"]], "miruro: a dub count of null is unknown, so the AniList hit is kept in dub mode")
+    eq((await unknownDub.findEpisodes(`${show.id}$dub`)).map((e) => e.number), [1, 2, 3, 4], "miruro: with an unknown dub count and a dub on episode 1, every episode is listed")
+    const nu = unknownDub.hits.length
+    eq([(await unknownDub.findEpisodes(`${show.id}$sub`)).length, (await unknownDub.findEpisodes(`${show.id}$dub`)).length, unknownDub.hits.length - nu], [4, 4, 0], "miruro: the unknown-count check reuses the cached episode 1 sources")
+    eq(await err(unknownDub.findEpisodeServer(ep(3, "dub"), "Dub")), "Dub is not offered for this episode", "miruro: an unknown-count episode without a dub track says Dub is not offered")
+    const noDub = mkMiruro()
+    eq([await err(noDub.findEpisodes(`${show.id}$dub`)), noDub.logs.map((l) => /"lvl":"info"/.test(l))], ["Miruro lists no dub episodes for this title", [true]], "miruro: with an unknown dub count and no dub on episode 1, there are no dub episodes, logged as a notice")
+    const nullMovie = mkMiruro({ dubUpTo: 1 })
+    eq([(await nullMovie.findEpisodes(`${show.id}$sub`)).length, (await nullMovie.findEpisodeServer(ep(1, "dub"), "Dub")).server], [4, "Dub"], "miruro: a null-count title with a dub plays it")
+    show.counts = { raw: 4, sub: 4, dub: 2 }
+    eq(await err(mkMiruro({ status: 403 }).search(frieren())), "Miruro refused the request (HTTP 403) - retry in a minute", "miruro: a blocked search says so")
+    const sErr = mkMiruro({ searchError: "Search backend unavailable" })
+    eq([await err(sErr.search(frieren())), await err(sErr.search(frieren())), site(sErr).length], ["Miruro's search failed (Search backend unavailable) - retry in a minute", "Miruro's search failed (Search backend unavailable) - retry in a minute", 2], "miruro: the search page's error field fails the search, and the failure is not cached")
+    eq(sErr.logs.map((l) => l.slice(0, 15)), ["error SEHERRv1 ", "error SEHERRv1 "], "miruro: a failed search is logged as an error")
+    eq(await err(mkMiruro({ html: true }).search(frieren())), "Miruro answered in a shape this extension does not understand - it needs an update", "miruro: an HTML page instead of data is a shape error")
+    eq(await err(mkMiruro({ down: true }).search(frieren())), "Miruro could not be found (DNS)", "miruro: a DNS failure is named")
+
+    const eps = await mir.findEpisodes(`${show.id}$sub`)
+    eq(eps.map((e) => [e.number, e.title]), [[1, "Ep 1"], [2, "Ep 2"], [3, "Ep 3"], [4, "Ep 4"]], "miruro: episodes keep their titles; the fractional 3.5 and a duplicate 2 are dropped")
+    eq([eps[0].id, eps[0].url], [`${show.id}$${show.slug}$1$sub`, `https://miruro.cx/watch/${show.id}/${show.slug}?ep=1`], "miruro: episode ids carry the slug learned from the redirect")
+    eq(site(mir).slice(2), [`/watch/${show.id}/x/__data.json?ep=1`, `/watch/${show.id}/${show.slug}/__data.json?ep=1`], "miruro: an unknown slug is resolved through the site's redirect")
+    await mir.findEpisodes(`${show.id}$sub`)
+    eq(site(mir).length, 4, "miruro: the episode list is cached")
+    eq((await mir.findEpisodes(`${show.id}$dub`)).map((e) => e.number), [1, 2], "miruro: a dub list stops at the site's dub count")
+
+    const before = mir.hits.length
+    const soft = await mir.findEpisodeServer(ep(1), "Soft Sub")
+    eq([soft.server, soft.headers, soft.videoSources.map((v) => [v.url, v.type, v.quality])], ["Soft Sub", H, [["https://cove.example/m/ssub1.m3u8", "m3u8", "auto"]]], "miruro: Soft Sub plays the first sun mirror of the soft-sub track with its Origin and Referer, so Seanime proxies it")
+    eq(mir.hits.slice(before).map((h) => h.url), ["https://cove.example/m/ssub1.m3u8", "https://cove.example/m/v/ssub1.m3u8"], "miruro: episode 1's sources came with the episode list; the probe reads the master and its first variant")
+    eq(mir.hits.slice(before).every((h) => h.headers.Origin === H.Origin && h.headers.Referer === H.Referer), true, "miruro: the probe sends the stream's headers")
+    eq(soft.videoSources[0].subtitles, [
+        { id: "0", url: "https://cove.example/a/en.jpeg", language: "English (United States)", isDefault: true },
+        { id: "1", url: "https://cove.example/a/id.jpeg", language: "Indonesian (Indonesia)", isDefault: false },
+        { id: "2", url: "https://cove.example/a/enf.jpeg", language: "English (United States, Forced)", isDefault: false },
+        { id: "3", url: "https://cove.example/a/zh.jpeg", language: "Chinese (China, Mainland)", isDefault: false },
+        { id: "4", url: "https://cove.example/a/fif.jpeg", language: "Filipino (Philippines, Forced)", isDefault: false },
+    ], "miruro: sub mode defaults the full English track, keeps the rest in site order, shortens labels, drops duplicates and relative URLs")
+    const hard = await mir.findEpisodeServer(ep(1), "Hard Sub")
+    eq([hard.server, hard.videoSources[0].url, hard.videoSources[0].subtitles], ["Hard Sub", "https://cove.example/m/sub1.m3u8", []], "miruro: Hard Sub plays the hard-sub track")
+    const n0 = mir.hits.length
+    eq(await err(mir.findEpisodeServer(ep(1), "Dub")), "Dub is not offered for this episode", "miruro: Dub is not offered to a sub episode")
+    eq(await err(mir.findEpisodeServer(ep(1, "dub"), "Soft Sub")), "Soft Sub is not offered for this episode", "miruro: Soft Sub is not offered to a dub episode")
+    eq(await err(mir.findEpisodeServer(ep(1), "Auto")), "Auto is not offered for this episode", "miruro: an undeclared server is not offered")
+    eq(mir.hits.length, n0, "miruro: a server for the other audio is refused without a request")
+    eq(mir.logs.slice(-1).map((l) => /^warn SEHERRv1 .*"ext":"aq-miruro".*"lvl":"info"/.test(l)), [true], "miruro: a server that is not offered is a notice, not an error")
+
+    const nd = mir.hits.length
+    const dub = await mir.findEpisodeServer(ep(2, "dub"), "Dub")
+    eq([dub.server, dub.headers, dub.videoSources[0].url, dub.videoSources[0].subtitles[0].language], ["Dub", H, "https://cove.example/m/dub2.m3u8", "English (United States, Forced)"], "miruro: Dub plays the sun dub track and defaults the forced English signs")
+    eq(mir.hits.slice(nd).map((h) => h.url).filter((u) => /\/a\//.test(u)), ["https://cove.example/a/enf.jpeg"], "miruro: in dub mode the forced default is fetched once to check that Seanime can read it")
+    eq(site(mir).slice(-1), [`/watch/${show.id}/${show.slug}/__data.json?ep=2`], "miruro: a new episode is fetched once with the known slug")
+    const n1 = mir.hits.length
+    await mir.findEpisodeServer(ep(2, "dub"), "Dub")
+    eq(site({ hits: mir.hits.slice(n1) }), [], "miruro: the second server of an episode reuses its cached sources")
+    eq(await err(mir.findEpisodeServer(ep(3, "dub"), "Dub")), "Dub is not offered for this episode", "miruro: an episode without a dub track does not offer Dub")
+    eq(await err(mkMiruro({ noHard: true }).findEpisodeServer(ep(4), "Hard Sub")), "Hard Sub is not offered for this episode", "miruro: an episode without a hard-sub track does not offer Hard Sub")
+
+    const capped = await mir.findEpisodeServer(ep(3), "Soft Sub")
+    eq([capped.videoSources[0].subtitles.length, capped.videoSources[0].subtitles[0].url, capped.videoSources[0].subtitles.filter((s) => s.isDefault).length], [50, "https://cove.example/a/s0.jpeg", 1], "miruro: subtitles are capped at 50 with one default")
+
+    const flaky = mkMiruro({ dead: ["cove.example"], extraSubs: [{ language: "de", label: "German", file: "https://static.example/a/de.jpeg" }] })
+    const fb = await flaky.findEpisodeServer(ep(4), "Soft Sub")
+    eq([fb.server, fb.videoSources[0].url, flaky.store.get("miruro:bad:cove.example").data], ["Soft Sub", "https://clear.example/m/ssub4.m3u8", 1], "miruro: a dead mirror falls through to the next one and is remembered")
+    eq(fb.videoSources[0].subtitles.map((s) => s.url), ["https://clear.example/a/en.jpeg", "https://clear.example/a/id.jpeg", "https://clear.example/a/enf.jpeg", "https://clear.example/a/zh.jpeg", "https://clear.example/a/fif.jpeg", "https://static.example/a/de.jpeg"], "miruro: subtitles on a mirror host follow the mirror that played; others are left alone")
+    eq(flaky.logs.filter((l) => /cove\.example answered HTTP 403/.test(l)).map((l) => l.slice(0, 5)), ["warn "], "miruro: a mirror that fails its probe is logged with host and status")
+    const n2 = flaky.hits.length
+    await flaky.findEpisodeServer(ep(4), "Hard Sub")
+    eq(flaky.hits.slice(n2).map((h) => h.url)[0], "https://clear.example/m/sub4.m3u8", "miruro: a remembered dead mirror is tried last")
+    const allDead = mkMiruro({ dead: ["cove.example", "clear.example", "vault-7.example"] })
+    eq(await err(allDead.findEpisodeServer(ep(4), "Soft Sub")), "Soft Sub: none of Miruro's mirrors served a playable stream", "miruro: no playable mirror fails the server")
+    eq(allDead.logs.slice(-1).map((l) => /^error SEHERRv1 .*"ext":"aq-miruro"/.test(l) && l.indexOf("lvl") === -1), [true], "miruro: a dead server is reported as an error")
+    eq(await err(mkMiruro({ emptyVariant: true }).findEpisodeServer(ep(4), "Soft Sub")), "Soft Sub: none of Miruro's mirrors served a playable stream", "miruro: a variant playlist without segments is not playable")
+    const clock = { t: 1e12, step: 3500 }
+    const slow = mkMiruro({ dead: ["cove.example", "clear.example", "vault-7.example"], clock })
+    slow.store.set(`miruro:src:${show.id}:4`, { at: clock.t, data: { ssub: { mirrors: ["cove.example", "clear.example", "vault-7.example"].map((h) => ({ url: `https://${h}/m/ssub4.m3u8`, headers: H })), subs: [] } } })
+    eq([await err(slow.findEpisodeServer(ep(4), "Soft Sub")), slow.hits.length], ["Soft Sub: Miruro's mirrors did not answer within 6 s", 2], "miruro: the 6 s mirror budget stops the loop and says so")
+
+    const jaDub = mkMiruro({ jaDub: true })
+    const jd = await jaDub.findEpisodeServer(ep(2, "dub"), "Dub")
+    eq([jd.server, jd.headers, jd.videoSources[0].url, jd.videoSources[0].subtitles.map((s) => [s.url, s.isDefault])], ["Dub", { Referer: "https://megaplay.buzz/" }, "https://megap.example/dub/2/master.m3u8", [["https://mgstatic.example/dub2.vtt", true]]], "miruro: a sun dub master that carries Japanese audio gives way to the muxed MegaPlay dub with its own subtitles")
+    eq(jaDub.hits.slice(-4).map((h) => h.url), ["https://cove.example/m/dub2.m3u8", "https://cove.example/m/v/dub2.m3u8", "https://megap.example/dub/2/master.m3u8", "https://megap.example/dub/2/index.m3u8"], "miruro: only the first sun mirror is probed before MegaPlay, since the mirrors carry the same stream")
+    const bothJa = await mkMiruro({ jaDub: true, beeJa: true }).findEpisodeServer(ep(2, "dub"), "Dub")
+    eq([bothJa.videoSources[0].url, bothJa.headers], ["https://cove.example/m/dub2.m3u8", H], "miruro: when MegaPlay's dub also carries Japanese audio, the sun dub is kept")
+    const noSun = await mkMiruro({ noSunDub: true }).findEpisodeServer(ep(2, "dub"), "Dub")
+    eq(noSun.videoSources[0].url, "https://megap.example/dub/2/master.m3u8", "miruro: a dub track without a sun copy plays MegaPlay's")
+    const softJa = await mkMiruro({ jaDub: true }).findEpisodeServer(ep(1), "Soft Sub")
+    eq(softJa.videoSources[0].url, "https://cove.example/m/ssub1.m3u8", "miruro: the Japanese-audio check applies only to Dub")
+
+    const srt = mkMiruro({ shortSrt: true })
+    const sd = await srt.findEpisodeServer(ep(2, "dub"), "Dub")
+    eq(sd.videoSources[0].subtitles.map((s) => [s.language, s.isDefault]), [["English (United States)", true], ["Indonesian (Indonesia)", false], ["Chinese (China, Mainland)", false], ["Filipino (Philippines, Forced)", false]], "miruro: a forced default Seanime cannot read (a 2-cue SRT) is dropped and the full English track becomes the default")
+    const ns = srt.hits.length
+    await srt.findEpisodeServer(ep(1), "Soft Sub")
+    eq(srt.hits.slice(ns).some((h) => /\/a\//.test(h.url)), false, "miruro: sub mode fetches no subtitle file")
+
+    let down = true
+    const flakySrc = mkMiruro({ chunkError: () => (down ? 2 : 0) })
+    eq(await err(flakySrc.findEpisodeServer(ep(2), "Soft Sub")), "Miruro did not send this episode's sources - retry in a minute (if it keeps happening, the extension needs an update)", "miruro: an errored sources chunk is a failure, not 'not offered'")
+    eq(flakySrc.logs.slice(-1).map((l) => l.slice(0, 15)), ["error SEHERRv1 "], "miruro: an errored sources chunk is logged as an error")
+    down = false
+    eq((await flakySrc.findEpisodeServer(ep(2), "Soft Sub")).server, "Soft Sub", "miruro: the errored sources were not cached, so the next call plays")
+    const flakyEps = mkMiruro({ chunkError: (n) => (n === 3 ? 1 : 0) })
+    eq((await flakyEps.findEpisodes(`${show.id}$sub`)).length, 4, "miruro: episode list before a bad response")
+    eq(await err(flakyEps.findEpisodeServer(ep(3), "Soft Sub")), "Miruro did not send this episode's sources - retry in a minute (if it keeps happening, the extension needs an update)", "miruro: an errored episodes chunk fails the call")
+    eq((await flakyEps.findEpisodes(`${show.id}$sub`)).length, 4, "miruro: an errored episodes chunk does not overwrite the cached list")
+    const renamed = mkMiruro({ renamed: true })
+    eq([await err(renamed.findEpisodeServer(ep(1), "Soft Sub")), renamed.logs.map((l) => l.slice(0, 15))], ["Miruro did not send this episode's sources - retry in a minute (if it keeps happening, the extension needs an update)", ["error SEHERRv1 "]], "miruro: a renamed sources field reaches the error channel")
+
+    eq(await err(mkMiruro().findEpisodeServer(ep(9), "Soft Sub")), "Miruro has no episode 9 for this title", "miruro: an episode the site clamps away is named")
+    eq(await err(mkMiruro().findEpisodeServer({ id: `AAAA$x$1$sub`, number: 1, url: "" }, "Soft Sub")), "Miruro no longer lists this title - search again", "miruro: a removed title is named")
+
+    const u = load("miruro")
+    eq(u.unflatten([{ a: 1, b: 1, c: 2, d: 4 }, { x: 3 }, [3, -1, 3], "s", ["null", "k", 3]]), { a: { x: "s" }, b: { x: "s" }, c: ["s", undefined, "s"], d: { k: "s" } }, "miruro: devalue references are shared, holes stay empty, null-prototype objects decode")
+    eq(u.resolve("v/a.m3u8", "https://h.example/m/x/master.m3u8?t=1"), "https://h.example/m/x/v/a.m3u8", "miruro: a relative variant resolves against the master's directory")
+    eq([u.resolve("/v/a.m3u8", "https://h.example/m/x.m3u8"), u.resolve("//c.example/v.m3u8", "https://h.example/m/x.m3u8")], ["https://h.example/v/a.m3u8", "https://c.example/v.m3u8"], "miruro: root and protocol-relative variants resolve")
+    eq(load("miruro", { $getUserPreference: (n) => (n === "baseUrl" ? "https://miruro.tv/" : undefined) }).base, "https://miruro.tv", "miruro: the site domain setting is used without its trailing slash")
+    eq(load("miruro", { $getUserPreference: () => "{{baseUrl}}" }).base, "https://miruro.cx", "miruro: an unsubstituted placeholder falls back to miruro.cx")
+}
+
+console.log("aniwaves")
+{
+    const reply = (body, o = {}) => Promise.resolve({ ok: (o.status || 200) < 400, status: o.status || 200, url: "", cookies: {}, headers: o.headers || {}, contentType: o.ct || "application/json", text: () => (typeof body === "string" ? body : JSON.stringify(body)), json: () => (typeof body === "string" ? JSON.parse(body) : body) })
+    const card = (id, slug, jp, en, type, aired) => `<a class="item" href="/watch/${slug}-${id}"><div class="poster"><span><img src="https://static.aniwaves.tv/x.jpg"/></span></div><div class="info"><div class="name d-title" data-jp="${jp}">${en}</div><div class="meta"><span class="dot rating">PG-13</span><span class="dot text-gray2"><i class="fas fa-star"></i> 9</span><span class="dot">${type}</span><span class="dot">${aired}</span></div></div></a>`
+    const FRIEREN = [
+        card(82499, "sousou-no-frieren-2nd-season", "Sousou no Frieren 2nd Season", "Frieren: Beyond Journey&#039;s End Season 2", "TV", "Jan 16, 2026 to Mar 27, 2026"),
+        card(74578, "sousou-no-frieren-no-mahou", "Sousou no Frieren: ●● no Mahou", "Frieren: Beyond Journey&#039;s End Mini Anime", "ONA", "Oct 11, 2023 to ?"),
+        card(74575, "sousou-no-frieren", "Sousou no Frieren", "Frieren: Beyond Journey&#039;s End", "TV", "Sep 29, 2023 to Mar 22, 2024"),
+    ]
+    const ep = (aid, num, o = {}) => `<li title="${o.title || `Release: 2023/09/28 15:00 GMT - Title ${num}`}" data-html="true"data-jp="x"><a href="/watch/${aid}/ep-${num}" data-ids="${aid}&amp;eps=${num}" data-num="${num}" data-slug="${num}" data-sub="${o.sub ?? 1}" data-dub="${o.dub ?? 1}" enabled="1">${num}\n</a></li>`
+    const li = (sv, name, lid) => `<li data-ep-id="1" data-cmid="1" data-sv-id="${sv}" data-link-id="${lid}">${name}</li>`
+    const group = (type, items) => `<div class="type" data-type="${type}"> <label>${type}</label><ul>${items.join("")}</ul></div>`
+    const master = (path) => `#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=696000,RESOLUTION=640x360\n${path}/v360\n#EXT-X-STREAM-INF:BANDWIDTH=2628000,RESOLUTION=1280x720\n${path}/v720\n`
+    const mkWaves = (o = {}) => {
+        const store = new Map()
+        const hits = []
+        const logs = []
+        const prefs = o.prefs || {}
+        const prov = load("aniwaves", {
+            console: { log() {}, info() {}, warn: (s) => logs.push("warn " + s), error: (s) => logs.push("error " + s) },
+            $getUserPreference: (k) => prefs[k],
+            $store: { get: (k) => store.get(k), set: (k, v) => store.set(k, v), remove: (k) => store.delete(k), has: (k) => store.has(k) },
+            fetch: (url, init) => {
+                const h = (init && init.headers) || {}
+                hits.push({ url, h })
+                const u = new URL(url)
+                if (u.host === "aniwaves.tv") {
+                    if (o.down) return Promise.reject(new Error(`Get "${url}": dial tcp: lookup aniwaves.tv: no such host`))
+                    if (u.pathname === "/ajax/anime/search") {
+                        const q = u.searchParams.get("keyword")
+                        if (o.odd) return reply({ status: 200, result: { items: [] } })
+                        const list = (o.search || {})[q]
+                        return list ? reply({ status: 200, result: { html: `<div class="scaff items">${list.join("")}</div>`, linkMore: "/filter", count: list.length } }) : reply({ status: 404, html: '<div class="scaff items"><span>No results found!</span></div>' })
+                    }
+                    if (u.pathname.indexOf("/ajax/episode/list/") === 0) return o.eps ? reply({ status: 200, result: `<div class="body"><ul class="ep-range">${o.eps.join("")}</ul></div>` }) : reply({ status: false })
+                    if (u.pathname === "/ajax/server/list") return reply({ status: 200, result: `<div class="servers">${(o.groups || []).join("\n")}</div>` })
+                    if (u.pathname === "/ajax/sources") {
+                        const lid = u.searchParams.get("id")
+                        return reply({ status: 200, result: { url: `${o.player || "https://play.vhscdn.to/embed-1"}/e${lid}?asi=0&autoPlay=0&ao=0`, server: 4, sources: [], tracks: [] } })
+                    }
+                }
+                const gs = /\/getSources$/.test(u.pathname) && /^e(\w+)$/.exec(u.searchParams.get("id") || "")
+                if (gs) return o.gs && o.gs[gs[1]] ? reply(o.gs[gs[1]]) : reply("<!DOCTYPE html>", { status: 404, ct: "text/html" })
+                const cdn = o.cdn && o.cdn[u.host + u.pathname]
+                if (cdn === "tls") return Promise.reject(new Error("x509: certificate is not valid"))
+                if (cdn) return reply(cdn.body, { status: cdn.status || 200, ct: cdn.ct, headers: cdn.headers })
+                return reply("<html>404</html>", { status: 404, ct: "text/html" })
+            },
+        })
+        prov.hits = hits
+        prov.logs = logs
+        prov.store = store
+        return prov
+    }
+    const media = (o) => ({ id: o.id || 1, romajiTitle: o.romaji, englishTitle: o.english, synonyms: o.synonyms || [], format: o.format || "TV", startDate: o.start, isAdult: false })
+    const s1 = media({ id: 154587, romaji: "Sousou no Frieren", english: "Frieren: Beyond Journey’s End", start: { year: 2023, month: 9, day: 29 } })
+    const s2 = media({ id: 182255, romaji: "Sousou no Frieren 2nd Season", english: "Frieren: Beyond Journey’s End Season 2", start: { year: 2026, month: 1, day: 16 } })
+    const err = (p) => p.then(() => "no error", (e) => String(e))
+    const asked = (p, re) => p.hits.filter((x) => re.test(x.url)).length
+
+    const w = mkWaves({ search: { "Sousou no Frieren": FRIEREN, "Sousou no Frieren 2nd Season": FRIEREN.slice(0, 1) } })
+    const first = await w.search({ query: s1.romajiTitle, dub: false, media: s1 })
+    eq(first, [{ id: "74575$sub", title: "Frieren: Beyond Journey's End", url: "https://aniwaves.tv/watch/sousou-no-frieren-74575", subOrDub: "sub" }], "waves: the entry with the AniList start date wins over the sequel and the mini anime of the same name")
+    eq([await w.search({ query: s1.englishTitle, dub: false, media: s1 }), asked(w, /search\?/)], [first, 1], "waves: Seanime's second (English) search is answered from the cache with the same pick")
+    eq((await w.search({ query: s2.romajiTitle, dub: true, media: s2 }))[0].id, "82499$dub", "waves: a sequel season is matched by its own start date, and a dub search keys the id as dub")
+
+    const moved = mkWaves({ search: { "Sousou no Frieren": [FRIEREN[2].replace("Sep 29, 2023", "Oct 1, 2023")] } })
+    eq((await moved.search({ query: "", dub: false, media: s1 }))[0].id, "74575$sub", "waves: a start date a day or two off (JST against UTC, across a month end) still counts as the same date")
+    const later = mkWaves({ search: { "Sousou no Frieren": FRIEREN.slice(0, 2), "Frieren: Beyond Journey’s End": FRIEREN } })
+    eq([(await later.search({ query: "", dub: false, media: s1 }))[0].id, later.hits.map((x) => new URL(x.url).searchParams.get("keyword"))], ["74575$sub", ["Sousou no Frieren", "Frieren: Beyond Journey’s End"]], "waves: when the romaji results hold no dated match, the English title is searched next and the search stops there")
+
+    const undated = mkWaves({ search: { "Sousou no Frieren": [FRIEREN[0], FRIEREN[2].replace("Sep 29, 2023 to Mar 22, 2024", "2023")] } })
+    eq((await undated.search({ query: "", dub: false, media: s1 }))[0].id, "74575$sub", "waves: without a dated match a near-exact title from the same year is taken")
+    const movie = media({ id: 21519, romaji: "Kimi no Na wa.", english: "Your Name.", format: "MOVIE", start: { year: 2016, month: 8, day: 26 } })
+    const tvOnly = mkWaves({ search: { "Kimi no Na wa.": [card(9, "kimi-no-na-wa", "Kimi no Na wa.", "Your Name.", "TV", "Apr 1, 2019")], "Your Name.": [] } })
+    eq(await tvOnly.search({ query: "", dub: false, media: movie }), [], "waves: a TV entry of another year is not taken for a movie, and nothing is returned rather than a wrong show")
+    eq([tvOnly.store.has("aniwaves:pick:21519:sub")], [false], "waves: an empty pick is not cached, so a later search asks again")
+    const manual = mkWaves({ search: { "frieren": FRIEREN } })
+    eq((await manual.search({ query: "frieren", dub: false, media: { id: 0, synonyms: [], isAdult: false } })).map((r) => [r.id, r.title]), [["82499$sub", "Frieren: Beyond Journey's End Season 2"], ["74578$sub", "Frieren: Beyond Journey's End Mini Anime"], ["74575$sub", "Frieren: Beyond Journey's End"]], "waves: a manual search (no media titles) lists every result with decoded titles")
+    eq(await err(mkWaves({ down: true }).search({ query: "", dub: false, media: s1 })), "aniwaves: search failed - the site could not be reached", "waves: an unreachable site is an error, not an empty result")
+    eq(await mkWaves({}).search({ query: "", dub: false, media: s1 }), [], "waves: the site's no-results answer is an empty result")
+    eq(await err(mkWaves({ odd: true }).search({ query: "", dub: false, media: s1 })), "aniwaves: the search answer was not recognized (HTTP 200) - the site may have changed", "waves: a search answer in an unknown shape is named as such, not as an unreachable site")
+
+    const MT = [
+        card(76470, "mushoku-tensei-ii-isekai-ittara-honki-dasu", "Mushoku Tensei II: Isekai Ittara Honki Dasu", "Mushoku Tensei: Jobless Reincarnation Season 2", "TV", "Jul 10, 2023 to Sep 25, 2023"),
+        card(76485, "mushoku-tensei-ii-isekai-ittara-honki-dasu-part-2", "Mushoku Tensei II: Isekai Ittara Honki Dasu Part 2", "Mushoku Tensei: Jobless Reincarnation Season 2 Part 2", "TV", "Apr 8, 2024 to Jul 1, 2024"),
+        card(76488, "mushoku-tensei-ii-isekai-ittara-honki-dasu-shugo-jutsushi-fitz", "Mushoku Tensei II: Isekai Ittara Honki Dasu - Shugo Jutsushi Fitz", "Mushoku Tensei: Jobless Reincarnation Season 2 - Episode 0 &quot;Guardian Fitz&quot;", "TV Special", "Jul 3, 2023"),
+    ]
+    const mt1 = media({ id: 146065, romaji: "Mushoku Tensei II: Isekai Ittara Honki Dasu", english: "Mushoku Tensei: Jobless Reincarnation Season 2", start: { year: 2023, month: 7, day: 3 } })
+    const mt2 = media({ id: 166873, romaji: "Mushoku Tensei II: Isekai Ittara Honki Dasu Part 2", english: "Mushoku Tensei: Jobless Reincarnation Season 2 Part 2", start: { year: 2024, month: 4, day: 8 } })
+    eq((await mkWaves({ search: { [mt1.romajiTitle]: MT } }).search({ query: "", dub: false, media: mt1 }))[0].id, "76470$sub", "waves: a season whose AniList start is its episode 0 takes the exact-title TV entry, not the same-day TV Special the site lists apart")
+    eq((await mkWaves({ search: { [mt2.romajiTitle]: MT } }).search({ query: "", dub: false, media: mt2 }))[0].id, "76485$sub", "waves: a later part is matched by its own start date")
+    eq(await mkWaves({ search: { [mt2.romajiTitle]: [MT[0], MT[2]] } }).search({ query: "", dub: false, media: mt2 }), [], "waves: when the site lacks Part 2, Part 1 is not served for it, since the title numbers differ")
+
+    const poke = media({ id: 527, romaji: "Pocket Monsters", english: "Pok\u00e9mon", start: { year: 1997, month: 4, day: 1 } })
+    const pw = mkWaves({ search: { "Pokemon": [card(75794, "pokemon", "Pocket Monsters", "Pok&eacute;mon", "TV", "Apr 1, 1997 to Nov 14, 2002")] } })
+    eq([await pw.search({ query: "", dub: false, media: poke }), pw.hits.map((x) => new URL(x.url).searchParams.get("keyword"))], [[{ id: "75794$sub", title: "Pok\u00e9mon", url: "https://aniwaves.tv/watch/pokemon-75794", subOrDub: "sub" }], ["Pocket Monsters", "Pokemon"]], "waves: accents are dropped from search words, since the site's search does not match them, and named entities in titles are decoded")
+    const named = mkWaves({ search: { "Reze": [card(81000, "chainsaw-man-the-movie-reze-arc", "Chainsaw Man Movie: Reze-hen", "Chainsaw Man &ndash; The Movie: Reze Arc", "Movie", "Sep 19, 2025"), card(81001, "gintama", "Gintama&deg;", "Gintama&deg; &amp; &unknown;", "TV", "Apr 8, 2015")] } })
+    eq((await named.search({ query: "R\u00e9ze", dub: false, media: { id: 0, synonyms: [], isAdult: false } })).map((r) => r.title), ["Chainsaw Man \u2013 The Movie: Reze Arc", "Gintama\u00b0 & &unknown;"], "waves: a manual search drops accents too, and dashes, degree signs and other named entities are decoded while unknown ones stay")
+
+    const EPS = [ep(81553, 1128), ep(81553, "1128.5", { title: "Episode 1128.5" }), ep(81553, 1129, { title: "Release: 2025/05/17 15:00 GMT - Kuma&#039;s Past - Part 2" }), ep(81553, 1163, { dub: 0 }), ep(81553, 1, { title: "Episode 1" })]
+    const e = mkWaves({ eps: EPS })
+    const subs = await e.findEpisodes("81553$sub")
+    eq(subs.map((x) => [x.number, x.id, x.title || null]), [[1, "81553&eps=1$sub", null], [1128, "81553&eps=1128$sub", "Title 1128"], [1129, "81553&eps=1129$sub", "Kuma's Past - Part 2"], [1163, "81553&eps=1163$sub", "Title 1163"]], "waves: fractional recaps are dropped, numbers sort, ids carry the site's episode key, and titles lose the release prefix")
+    eq(subs[0].url, "https://aniwaves.tv/watch/81553/ep-1", "waves: an episode links to its watch page")
+    eq((await e.findEpisodes("81553$dub")).map((x) => x.number), [1, 1128, 1129], "waves: a dub list skips episodes whose dub is not out")
+    eq(await err(mkWaves({ eps: [ep(5, 1, { dub: 0 })] }).findEpisodes("5$dub")), "aniwaves: no dub episodes are out for this title yet", "waves: a title with no dub says so")
+    eq(await err(mkWaves({}).findEpisodes("5$sub")), "aniwaves: the episode list answered in an unknown shape (HTTP 200)", "waves: an unknown episode list answer is named")
+
+    const TOK = "092e3d2d14736a0ad5"
+    const okHls = (host, path) => ({ [`${host}${path}`]: { body: master(path), ct: "application/vnd.apple.mpegurl" }, [`${host}${path}/v360`]: { body: "#EXTM3U\n#EXTINF:10,\n/s/0.ts\n", ct: "application/vnd.apple.mpegurl" } })
+    const jpgHls = (host, path, headers) => ({ [`${host}${path}`]: { body: master(path), ct: "image/jpeg", headers }, [`${host}${path}/v360`]: { body: "#EXTM3U\n#EXTINF:10,\n/s/0.jpg\n", ct: "image/jpeg", headers } })
+    const ACAO = { "Access-Control-Allow-Origin": "*" }
+    const GS = {
+        v: { sources: `https://px.roburnt10.store/cdns/${TOK}?t.m3u8&v.m3u8`, tracks: [{ file: "https://spr-cdn.dragonbyte.cc/sprite.vtt", label: "Thumbnails", kind: "thumbnails" }] },
+        vd: { sources: `https://edu.dpopdrop89.store/cdns/${TOK}d?t.m3u8&v.m3u8`, tracks: [] },
+        d: { sources: { HQ: ["https://cdn.savedly.net/hq"], HD: ["https://cdn.savedly.net/hd"], SD: ["https://cdn.savedly.net/sd"], XX: ["https://cdn.savedly.net/hd2"] }, tracks: [] },
+        m: { sources: `https://edu.roburnt10.store/cdn/${TOK}?t.m3u8&v.m3u8`, tracks: [{ file: "https://hlsxsb4.dragonbyte.cc/1/ind.srt", label: "IND", kind: "captions" }, { file: "https://hlsxsb4.dragonbyte.cc/1/eng.srt", label: "ENG", kind: "captions", default: true }, { file: "https://spr-cdn.dragonbyte.cc/sprite.vtt", label: "Thumbnails", kind: "thumbnails" }] },
+        eu: { sources: `https://eu-cdn1.dragonbyte.cc/cdn/${TOK}e?t.m3u8&v.m3u8`, tracks: [] },
+        pj: { sources: `https://edu.roburnt10.store/cdn/${TOK}?t.m3u8&v.m3u8`, tracks: [] },
+    }
+    const GROUPS = [group("sub", [li(14, "DatSaV", "d"), li(4, "Vidplay", "v"), li(1, "BYFMS", "b"), li(2, "DGHG", "g")]), group("ssub", [li(12, "MyCloud", "m")]), group("dub", [li(4, "Vidplay", "vd"), li(1, "BYFMS", "b2")])]
+    const mp4 = { body: "\u0000\u0000\u0000 ftypisom\u0000\u0000\u0002\u0000isomiso2", ct: "video/mp4", status: 206 }
+    const CDN = { ...okHls("ru-cdn1.dragonbyte.cc", `/cdns/${TOK}`), ...okHls("ru-cdn1.dragonbyte.cc", `/cdns/${TOK}d`), ...jpgHls("edu.roburnt10.store", `/cdn/${TOK}`), ...jpgHls("eu-cdn1.dragonbyte.cc", `/cdn/${TOK}e`, ACAO), "cdn.savedly.net/hd": mp4 }
+    const epi = (n, audio = "sub") => ({ id: `81553&eps=${n}$${audio}`, number: n, url: "" })
+    const play = async (p, n, audio = "sub") => {
+        const out = []
+        for (const name of p.getSettings().episodeServers) out.push(await p.findEpisodeServer(epi(n, audio), name).then((r) => r, (x) => String(x)))
+        return out
+    }
+    eq([mkWaves().getSettings(), mkWaves({ prefs: { extraStreams: "on" } }).getSettings().episodeServers], [{ episodeServers: ["Vidplay", "DatSaV"], supportsDub: true }, ["Vidplay", "DatSaV", "MyCloud"]], "waves: Vidplay then DatSaV are declared, and MyCloud only once the extra-streams setting is on")
+    const s = mkWaves({ groups: GROUPS, gs: GS, cdn: CDN })
+    const [vid, dat] = await play(s, 1180)
+    eq([vid.server, vid.headers, vid.videoSources], [
+        "Vidplay",
+        { Referer: "https://play.vhscdn.to/" },
+        [{ url: `https://ru-cdn1.dragonbyte.cc/cdns/${TOK}?t.m3u8&v.m3u8`, type: "m3u8", quality: "auto", subtitles: [] }],
+    ], "waves: Vidplay's playlist on an image host is moved to ru-cdn1 under the same token, with the player's referer so Seanime proxies it, and thumbnail tracks are not subtitles")
+    const gsHit = s.hits.find((x) => /getSources/.test(x.url))
+    eq([gsHit.url.replace(/\?.*/, ""), gsHit.h.Referer.slice(0, 33)], ["https://play.vhscdn.to/embed-1/getSources", "https://play.vhscdn.to/embed-1/ev"], "waves: getSources is asked next to the embed, with the embed page as referer")
+    eq([dat.server, dat.videoSources.map((v) => [v.quality, v.url, v.type])], ["DatSaV", [["720p", "https://cdn.savedly.net/hd", "mp4"], ["480p", "https://cdn.savedly.net/sd", "mp4"], ["360p", "https://cdn.savedly.net/hq", "mp4"], ["XX", "https://cdn.savedly.net/hd2", "mp4"]]], "waves: DatSaV lists its mp4 files best first with unique quality names")
+    eq(s.hits.filter((x) => /savedly/.test(x.url)).map((x) => [x.url, x.h.Range, x.h.Referer]), [["https://cdn.savedly.net/hd", "bytes=0-63", "https://play.vhscdn.to/"]], "waves: DatSaV is checked with one small range request on its best file")
+    eq([asked(s, /server\/list/), asked(s, /search|episode\/list/)], [1, 0], "waves: the server list is fetched once for all declared servers")
+    eq(s.hits.filter((x) => /ajax\/sources/.test(x.url)).map((x) => new URL(x.url).searchParams.get("id")), ["v", "d"], "waves: each server resolves only its own link, and BYFMS and DGHG are never asked")
+
+    const fallback = mkWaves({ groups: GROUPS, gs: GS, cdn: { ...CDN, [`ru-cdn1.dragonbyte.cc/cdns/${TOK}`]: "tls", ...okHls("ru-ri-cdn3.dragonbyte.cc", `/cdns/${TOK}`) } })
+    eq((await fallback.findEpisodeServer(epi(1180), "Vidplay")).videoSources[0].url, `https://ru-ri-cdn3.dragonbyte.cc/cdns/${TOK}?t.m3u8&v.m3u8`, "waves: when ru-cdn1 fails, Vidplay moves to ru-ri-cdn3")
+    const dead = mkWaves({ groups: GROUPS, gs: GS, cdn: { "cdn.savedly.net/hd": { body: "<html>", ct: "text/html" } } })
+    eq(await play(dead, 1180), ["Vidplay did not serve a playable stream", "DatSaV did not serve a playable stream"], "waves: a server whose stream does not answer is an error, so Seanime skips it")
+    eq(dead.hits.filter((x) => /edu|px\./.test(x.url)).map((x) => !!x.h.Referer), [true, false], "waves: the image host itself is tried last, once for the proxy and once without headers for direct play")
+
+    const eu = mkWaves({ groups: [group("sub", [li(4, "Vidplay", "eu")])], gs: GS, cdn: CDN })
+    const euv = await eu.findEpisodeServer(epi(1), "Vidplay")
+    eq([euv.headers, euv.videoSources[0].url], [{}, `https://eu-cdn1.dragonbyte.cc/cdn/${TOK}e?t.m3u8&v.m3u8`], "waves: a Vidplay copy on an image host that allows any origin is returned without headers, so Seanime's player loads it directly instead of through its proxy")
+    eq(eu.hits.filter((x) => /eu-cdn1/.test(x.url)).map((x) => Object.keys(x.h).length), [1, 0, 0], "waves: the direct-play check asks the master and the first variant with no headers, as the browser will")
+    const pjGroups = [group("sub", [li(4, "Vidplay", "pj")])]
+    eq(await err(mkWaves({ groups: pjGroups, gs: GS, cdn: CDN }).findEpisodeServer(epi(1), "Vidplay")), "Vidplay only has a copy of this episode that Seanime's player can't read", "waves: a Vidplay copy on an image host without open CORS is refused, since Seanime's proxy would not rewrite it")
+    const pjOn = await mkWaves({ groups: pjGroups, gs: GS, cdn: CDN, prefs: { extraStreams: "on" } }).findEpisodeServer(epi(1), "Vidplay")
+    eq([pjOn.videoSources[0].url, pjOn.headers], [`https://edu.roburnt10.store/cdn/${TOK}?t.m3u8&v.m3u8`, { Referer: "https://play.vhscdn.to/" }], "waves: with extra streams on, that copy is served as is for players that read playlists by content")
+
+    eq(await err(s.findEpisodeServer(epi(1180), "MyCloud")), "MyCloud is not a server this extension plays", "waves: MyCloud stays off unless the setting is on")
+    const on = mkWaves({ groups: GROUPS, gs: GS, cdn: CDN, prefs: { extraStreams: "on" } })
+    const mc = (await play(on, 1180))[2]
+    eq([mc.server, mc.videoSources[0].url, mc.headers], ["MyCloud", `https://edu.roburnt10.store/cdn/${TOK}?t.m3u8&v.m3u8`, { Referer: "https://play.vhscdn.to/" }], "waves: MyCloud keeps its own /cdn/ host, since the /cdns/ rewrite would swap in Vidplay's hard-subbed copy")
+    eq(mc.videoSources[0].subtitles, [{ id: "0", url: "https://hlsxsb4.dragonbyte.cc/1/eng.srt", language: "ENG", isDefault: true }, { id: "1", url: "https://hlsxsb4.dragonbyte.cc/1/ind.srt", language: "IND", isDefault: false }], "waves: MyCloud's soft subtitles come with the player's default first")
+
+    const dub = mkWaves({ groups: GROUPS, gs: GS, cdn: CDN, prefs: { extraStreams: "on" } })
+    const dubbed = await play(dub, 1180, "dub")
+    eq([dubbed[0].videoSources[0].url, dubbed[1], dubbed[2]], [`https://ru-cdn1.dragonbyte.cc/cdns/${TOK}d?t.m3u8&v.m3u8`, "DatSaV is not offered for this episode", "MyCloud is not offered for this episode"], "waves: a dub plays the dub group's Vidplay, and servers missing from the dub group are not offered")
+    eq(dub.logs.filter((l) => /not offered/.test(l)).map((l) => /^warn .*"lvl":"info"/.test(l)), [true, true], "waves: a server that is not offered is a notice, not an error")
+    eq(await err(s.findEpisodeServer(epi(1180), "BYFMS")), "BYFMS is not a server this extension plays", "waves: BYFMS is refused by name")
+
+    const other = mkWaves({ groups: GROUPS, gs: { v: GS.v }, cdn: CDN, player: "https://echovideo.to/e/2" })
+    const ov = await other.findEpisodeServer(epi(1180), "Vidplay")
+    eq([ov.headers, other.hits.find((x) => /getSources/.test(x.url)).url.replace(/\?.*/, "")], [{ Referer: "https://echovideo.to/" }, "https://echovideo.to/e/2/getSources"], "waves: the player host and path are taken from the site's answer, not hardcoded")
+
+    const many = { sources: GS.m.sources, tracks: Array.from({ length: 60 }, (_x, i) => ({ file: `https://hlsxsb4.dragonbyte.cc/1/s${i}.srt`, label: i === 30 ? "English" : `L${i}`, kind: "captions" })) }
+    const capped = (await mkWaves({ groups: GROUPS, gs: { m: many }, cdn: CDN, prefs: { extraStreams: "on" } }).findEpisodeServer(epi(1180), "MyCloud")).videoSources[0].subtitles
+    eq([capped.length, capped[0].language, capped[0].isDefault, capped.filter((x) => x.isDefault).length], [50, "English", true, 1], "waves: subtitles are capped at 50 with the English track first and the only default")
+
+    eq(await err(mkWaves({ groups: GROUPS, gs: {}, cdn: CDN }).findEpisodeServer(epi(1180), "Vidplay")), "Vidplay: the play.vhscdn.to player did not answer with sources (HTTP 404)", "waves: a player that refuses getSources is named")
+    eq(await err(mkWaves({ groups: [], gs: GS, cdn: CDN }).findEpisodeServer(epi(1180), "Vidplay")), "aniwaves: the site lists no servers for this episode", "waves: an empty server list is named")
+}
+
+console.log("flixcloud")
+{
+    const reply = (body, status = 200, raw) => Promise.resolve({ ok: status < 400, status, url: "", cookies: {}, headers: {}, text: () => (raw !== undefined ? raw : JSON.stringify(body)), json: () => (raw === undefined ? body : (() => { try { return JSON.parse(raw) } catch (_e) { return null } })()) })
+    const HTML = "<!doctype html><html><head><title>Maintenance</title></head><body>back soon</body></html>"
+    const hitOf = (al, slug, english, subbed = 12, dubbed = 12) => ({ anime_id: slug, anilist_id: al, title: { english, romaji: english }, subbed, dubbed })
+    const SEARCH = {
+        "Sousou no Frieren": [hitOf(182255, "frieren-s2-5pwd4d", "Frieren Season 2", 10, 10)],
+        "Frieren: Beyond Journey's End": [hitOf(182255, "frieren-s2-5pwd4d", "Frieren Season 2", 10, 10), hitOf(154587, "frieren-yw2a3j", "Frieren: Beyond Journey's End", 28, 28)],
+        "Kusuriya no Hitorigoto 3rd Season": [hitOf(195516, "apothecary-s3-nkpfux", "The Apothecary Diaries Season 3", 10, 0)],
+        frieren: [hitOf(154587, "frieren-yw2a3j", "Frieren: Beyond Journey's End", 28, 28), hitOf(182255, "frieren-s2-5pwd4d", "Frieren Season 2", 10, 0), hitOf(209939, "frieren-s3-2pccqj", "Frieren Season 3", 0, 0), { anime_id: "frieren-mini-x", anilist_id: 0, title: { english: "Frieren Mini" }, subbed: 6, dubbed: 0 }],
+    }
+    const ep = (n, o = {}) => ({ episode_number: n, subbed: true, dubbed: true, playable: true, title: `Episode ${n}`, ...o })
+    const EPISODES = {
+        "frieren-yw2a3j": [ep(2), ep(1), ep(1.5), ep(0), ep(2), ep(3, { dubbed: false }), ep(4, { playable: false }), ep(5, { subbed: false, dubbed: false }), ep(29), ep(30)],
+    }
+    const devalue = (fileId, base, token, hasSubtitles = true) => ({ type: "data", nodes: [null, { type: "data", data: [{ video: 1, download: 6 }, { fileId: 2, resolution: 3, sizeBytes: 4, hasSubtitles: 5 }, fileId, "1080p", 1124052844, hasSubtitles, { base: 7, token: 8 }, base, token] }] })
+    const track = (i, language, def = false, format = "ass") => `{url:"https://fetch1.subtites4you.com/subtitles/f/${i}.${format}",language:"${language}",format:"${format}",default:${def}}`
+    const mkFlix = (o = {}) => {
+        const store = new Map()
+        const hits = []
+        const logs = []
+        const sent = []
+        const prov = load("flixcloud", {
+            console: { log() {}, info() {}, warn: (s) => logs.push("warn " + s), error: (s) => logs.push("error " + s) },
+            $getUserPreference: (n) => (o.prefs || {})[n],
+            $store: { get: (k) => store.get(k), set: (k, v) => store.set(k, v), remove: (k) => store.delete(k), has: (k) => store.has(k) },
+            fetch: (url, init) => {
+                hits.push(url.replace(/^https:\/\/[^/]+/, ""))
+                sent.push((init && init.headers) || {})
+                if (o.down) return Promise.reject(new Error(`Get "${url}": dial tcp: lookup reanime.cz: no such host`))
+                let m = /^https:\/\/reanime\.cz\/api\/v1\/search\?q=(.*)$/.exec(url)
+                if (m) return o.searchHtml ? reply({}, 200, HTML) : o.searchShape ? reply({ hits: [] }) : reply({ results: SEARCH[decodeURIComponent(m[1])] || [] })
+                m = /^https:\/\/reanime\.cz\/api\/v1\/anime\/([\w-]+)\/episodes\?limit=2000$/.exec(url)
+                if (m) return o.epShape ? reply({ error: "x" }) : reply({ data: EPISODES[m[1]] || [], total: 8 })
+                m = /^https:\/\/reanime\.cz\/api\/flix\/(\d+)\/(\d+)$/.exec(url)
+                if (m) {
+                    if (o.flixStatus) return reply({}, o.flixStatus)
+                    if (o.flixHtml) return reply({}, 200, HTML)
+                    if (o.flixShape) return reply({ success: false })
+                    if (m[2] === "9") return reply({ success: true, servers: [{ serverName: "H-SUB", dataLink: "https://flixcloud.cc/e/hs9?v=3", dataType: "sub", hardsub: true }] })
+                    if (m[2] === "8") return reply({ success: true, servers: [] })
+                    return reply({ success: true, servers: [
+                        { serverName: "HD-2", dataLink: `https://flixcloud.cc/e/aid${m[2]}?v=2`, dataType: "sub", hardsub: false },
+                        ...(m[2] === "3" ? [] : [{ serverName: "HD-2", dataLink: `https://flixcloud.cc/e/aid${m[2]}?v=2`, dataType: "dub", hardsub: false }]),
+                    ] })
+                }
+                m = /^https:\/\/flixcloud\.cc\/d\/(\w+)\/__data\.json\?v=2$/.exec(url)
+                if (m) return o.gone ? reply({ type: "data", nodes: [null, { type: "error", error: { message: "Video not found" }, status: 404 }] }) : o.dShape ? reply({ type: "data", nodes: [null, { type: "data", data: [{}] }] }) : reply(devalue(`file-${m[1]}`, "https://fetch8.flixcloud.cc", "eyJ.a+b/c=", !o.noSubsFile))
+                m = /^https:\/\/flixcloud\.cc\/e\/(\w+)\?v=2$/.exec(url)
+                if (m) {
+                    if (o.noPage) return reply({}, 503, "")
+                    if (o.drift) return reply({}, 200, `<script>kit.start(app,{data:{subtitles:[{url:"https://fetch1.subtites4you.com/subtitles/f/0.ass",label:"English",language:"English",format:"ass",default:true}]}})</script>`)
+                    const list = o.tracks || (o.many ? Array.from({ length: 60 }, (_, i) => track(i, `Lang ${i}`)) : [track(0, "Arabic (Saudi Arabia)"), track(1, "English (Track 2 (ENG))", o.noDefault ? false : true), track(1, "English (Track 2 (ENG))"), track(2, "German (Track 4 (GER))", false, "srt"), track(3, 'English (Signs \\"S\\")'), track(4, "English (PGS)", false, "sup")])
+                    return reply({}, 200, `<script>kit.start(app,{data:{subtitles:[${list.join(",")}],ios_ua:false}})</script>`)
+                }
+                m = /^https:\/\/fetch8\.flixcloud\.cc\/download\/file-\w+\?token=(.*)$/.exec(url)
+                if (m) {
+                    if (o.probe === 429) return reply({}, 429, "<title>This website has been temporarily rate limited | dl.spacedl.top | Cloudflare</title>")
+                    if (o.probe) return reply({ error: "nope" }, o.probe)
+                    return reply({}, 206, "\x1aEߣ")
+                }
+                return reply({}, 404)
+            },
+        })
+        prov.hits = hits
+        prov.logs = logs
+        prov.sent = sent
+        prov.store = store
+        return prov
+    }
+    const frieren = (dub = false, extra = {}) => ({ query: "frieren", dub, media: { id: 154587, romajiTitle: "Sousou no Frieren", englishTitle: "Frieren: Beyond Journey's End", episodeCount: 28, synonyms: [], isAdult: false, ...extra } })
+    const manual = (query, dub = false) => ({ query, dub, year: 0, media: { id: 0, status: "", format: "", episodeCount: 0, synonyms: null, isAdult: false } })
+    const epOf = (n, audio = "sub") => ({ id: `154587$${n}$${audio}`, number: n, url: "" })
+    const err = (p) => p.then(() => "no error", (e) => String(e))
+    const seherr = (p) => p.logs.map((l) => (/^error SEHERRv1 (\{.*\})$/.exec(l) || [])[1]).filter(Boolean).map((j) => JSON.parse(j)).map((j) => `${j.ext} ${j.scope}: ${j.msg}`)
+
+    const fx = mkFlix()
+    eq(fx.getSettings(), { episodeServers: ["HD-2"], supportsDub: false }, "flix: one named server, and dub is hidden while the setting is off")
+    eq((await fx.search(frieren())).map((r) => [r.id, r.title, r.url, r.subOrDub]), [["154587$frieren-yw2a3j$sub$0", "Frieren: Beyond Journey's End", "https://reanime.cz/anime/frieren-yw2a3j", "sub"]], "flix: the search result is the entry with the same AniList id, not the sequel listed first")
+    eq(fx.hits, ["/api/v1/search?q=Sousou%20no%20Frieren", "/api/v1/search?q=Frieren%3A%20Beyond%20Journey's%20End"], "flix: titles are tried in turn until one surfaces the AniList id")
+    await fx.search(frieren())
+    eq(fx.hits.length, 2, "flix: the AniList-to-slug match is cached")
+    eq([await fx.search(frieren(true)), fx.hits.length], [[], 2], "flix: a dub search with the setting off finds nothing without asking the site")
+    eq((await fx.search(frieren(false, { status: "FINISHED" }))).map((r) => r.id), ["154587$frieren-yw2a3j$sub$28"], "flix: a finished show carries its AniList episode count in the id")
+    eq((await fx.search(frieren(false, { status: "RELEASING", episodeCount: -1 }))).map((r) => r.id), ["154587$frieren-yw2a3j$sub$0"], "flix: an airing show or an unknown count is not capped")
+    eq(await mkFlix().search({ query: "Nope", dub: false, media: { id: 999, romajiTitle: "Nope", synonyms: [], isAdult: false } }), [], "flix: a show Re:ANIME does not list finds nothing")
+    const dubOn = mkFlix({ prefs: { dub: "on" } })
+    eq([dubOn.getSettings().supportsDub, (await dubOn.search(frieren(true))).map((r) => r.id)], [true, ["154587$frieren-yw2a3j$dub$0"]], "flix: with dub on the toggle shows and a dub search matches")
+    eq(await dubOn.search({ query: "", dub: true, media: { id: 195516, romajiTitle: "Kusuriya no Hitorigoto 3rd Season", synonyms: [], isAdult: false } }), [], "flix: a show with no dubbed episodes is not a dub match")
+
+    const man = mkFlix()
+    eq((await man.search(manual("frieren"))).map((r) => [r.id, r.title, r.subOrDub]), [["154587$frieren-yw2a3j$sub$0", "Frieren: Beyond Journey's End", "sub"], ["182255$frieren-s2-5pwd4d$sub$0", "Frieren Season 2", "sub"]], "flix: Seanime's manual match (no AniList id) searches Re:ANIME by title and lists every entry with an AniList id and episodes")
+    eq((await mkFlix({ prefs: { dub: "on" } }).search(manual("frieren", true))).map((r) => r.id), ["154587$frieren-yw2a3j$dub$0"], "flix: a manual dub search lists only entries with dubbed episodes")
+    eq([await err(man.search(manual("https://anilist.co/anime/154587/sousou-no-frieren/"))), await man.search(manual("  ")), await mkFlix().search(manual("frieren", true)), man.hits.length], ["Re:ANIME is searched by title - type the anime's name instead of an AniList link", [], [], 1], "flix: a manual search with an AniList link says to use a title; an empty query or a dub search with dub off asks nothing")
+    eq([await man.search(manual("86")), man.hits.slice(-1)], [[], ["/api/v1/search?q=86"]], "flix: a numeric title (86) is still searched as a title")
+
+    eq((await fx.findEpisodes("154587$frieren-yw2a3j$sub$0")).map((e) => [e.id, e.number, e.url, e.title]), [
+        ["154587$1$sub", 1, "https://reanime.cz/watch/frieren-yw2a3j?ep=1", "Episode 1"],
+        ["154587$2$sub", 2, "https://reanime.cz/watch/frieren-yw2a3j?ep=2", "Episode 2"],
+        ["154587$3$sub", 3, "https://reanime.cz/watch/frieren-yw2a3j?ep=3", "Episode 3"],
+        ["154587$29$sub", 29, "https://reanime.cz/watch/frieren-yw2a3j?ep=29", "Episode 29"],
+        ["154587$30$sub", 30, "https://reanime.cz/watch/frieren-yw2a3j?ep=30", "Episode 30"],
+    ], "flix: episodes are sorted and deduplicated; fractional, zero, unplayable and unsubbed ones are dropped")
+    eq(fx.hits.slice(-1), ["/api/v1/anime/frieren-yw2a3j/episodes?limit=2000"], "flix: the whole episode list comes in one page")
+    eq([(await fx.findEpisodes("154587$frieren-yw2a3j$sub$28")).map((e) => e.number), (await fx.findEpisodes("154587$frieren-yw2a3j$sub")).length], [[1, 2, 3], 5], "flix: a finished show's list stops at its AniList count (later cours Re:ANIME merged in are dropped); an id without a count is not capped")
+    eq((await fx.findEpisodes("154587$frieren-yw2a3j$dub$0")).map((e) => e.id), ["154587$1$dub", "154587$2$dub", "154587$29$dub", "154587$30$dub"], "flix: the dub list keeps only dubbed episodes, from the cached list")
+    eq(await err(mkFlix({ epShape: true }).findEpisodes("154587$frieren-yw2a3j$sub$0")), "Re:ANIME's episode list came in a shape this extension does not understand - it needs an update", "flix: a changed episode list says so")
+
+    const s = mkFlix()
+    const srv = await s.findEpisodeServer(epOf(1), "HD-2")
+    eq([srv.server, srv.headers, srv.videoSources.map((v) => [v.url, v.type, v.quality])], ["HD-2", { Referer: "https://flixcloud.cc/" }, [["https://fetch8.flixcloud.cc/download/file-aid1?token=eyJ.a%2Bb%2Fc%3D", "mp4", "1080p"]]], "flix: HD-2 plays the download link (fresh signed URL per proxied request) as mp4 through the proxy")
+    eq([s.hits, s.sent[3]], [["/api/flix/154587/1", "/d/aid1/__data.json?v=2", "/e/aid1?v=2", "/download/file-aid1?token=eyJ.a%2Bb%2Fc%3D"], { Range: "bytes=0-3", Referer: "https://flixcloud.cc/" }], "flix: the probe reads four bytes of the MKV through the redirect")
+    eq(srv.videoSources[0].subtitles, [
+        { id: "0", url: "https://fetch1.subtites4you.com/subtitles/f/1.ass", language: "English", isDefault: true },
+        { id: "1", url: "https://fetch1.subtites4you.com/subtitles/f/0.ass", language: "Arabic (Saudi Arabia)", isDefault: false },
+        { id: "2", url: "https://fetch1.subtites4you.com/subtitles/f/2.srt", language: "German", isDefault: false },
+        { id: "3", url: "https://fetch1.subtites4you.com/subtitles/f/3.ass", language: 'English (Signs "S")', isDefault: false },
+    ], "flix: the embed's text subtitle tracks ride along, deduplicated, track numbers trimmed, the embed's default first; image (PGS) tracks are dropped")
+    eq(seherr(s), [], "flix: a normal play logs nothing")
+    const again = s.hits.length
+    await s.findEpisodeServer(epOf(1), "HD-2")
+    eq(s.hits.slice(again), ["/download/file-aid1?token=eyJ.a%2Bb%2Fc%3D"], "flix: a second play reuses the cached lookups and only probes again")
+    eq((await mkFlix({ noDefault: true }).findEpisodeServer(epOf(1), "HD-2")).videoSources[0].subtitles.map((x) => [x.id, x.language, x.isDefault]), [["0", "English", true], ["1", "Arabic (Saudi Arabia)", false], ["2", "German", false], ["3", 'English (Signs "S")', false]], "flix: with no default in the embed the first full English track is default and first")
+    const signsFirst = [track(0, "English (Signs and Songs(Official Subs))", false, "srt"), track(1, "English (Forced)"), track(2, "English (Full Subs (Official Subs))", false, "srt"), track(3, "Spanish")]
+    eq((await mkFlix({ tracks: signsFirst }).findEpisodeServer(epOf(1), "HD-2")).videoSources[0].subtitles.map((x) => [x.language, x.isDefault]), [["English (Full Subs (Official Subs))", true], ["English (Signs and Songs(Official Subs))", false], ["English (Forced)", false], ["Spanish", false]], "flix: Seanime picks the first English track, so a Signs & Songs or Forced track never comes before the full English one")
+    const pgsDefault = [track(0, "English (English)", true, "sup"), track(1, "English (Dubtitle(AI))", false, "srt")]
+    eq((await mkFlix({ tracks: pgsDefault }).findEpisodeServer(epOf(1), "HD-2")).videoSources[0].subtitles.map((x) => [x.url, x.isDefault]), [["https://fetch1.subtites4you.com/subtitles/f/1.srt", true]], "flix: a PGS default (which Seanime cannot convert) is dropped and the text track becomes default")
+    const onlyPgs = mkFlix({ tracks: [track(0, "English", true, "sup")] })
+    eq([(await onlyPgs.findEpisodeServer(epOf(1), "HD-2")).videoSources[0].subtitles, seherr(onlyPgs), [...onlyPgs.store.keys()].some((k) => k.indexOf(":video:") !== -1)], [[], [], true], "flix: a release whose only tracks are PGS plays without subtitles, quietly, and is cached")
+    const many = (await mkFlix({ many: true }).findEpisodeServer(epOf(1), "HD-2")).videoSources[0].subtitles
+    eq([many.length, many[49].id, many.filter((x) => x.isDefault).length], [50, "49", 1], "flix: subtitles are capped at 50")
+
+    const flakyPage = { noPage: true }
+    const np = mkFlix(flakyPage)
+    const np1 = await np.findEpisodeServer(epOf(1), "HD-2")
+    eq([np1.server, np1.videoSources[0].subtitles, seherr(np), [...np.store.keys()].some((k) => k.indexOf(":video:") !== -1)], ["HD-2", [], ["aq-flixcloud server: HD-2: FlixCloud's player page gave no subtitle list - playing without subtitles"], false], "flix: a player page that does not load still plays, says so once, and the subtitle-less video is not cached")
+    flakyPage.noPage = false
+    eq((await np.findEpisodeServer(epOf(1), "HD-2")).videoSources[0].subtitles.length, 4, "flix: the next play fetches the player page again and gets the subtitles")
+    const drift = mkFlix({ drift: true })
+    eq([(await drift.findEpisodeServer(epOf(1), "HD-2")).videoSources[0].subtitles, seherr(drift), [...drift.store.keys()].some((k) => k.indexOf(":video:") !== -1)], [[], ["aq-flixcloud server: HD-2: FlixCloud's player page gave no subtitle list - playing without subtitles"], false], "flix: a changed subtitle layout on a release that has subtitles is reported and not cached")
+    const raw = mkFlix({ drift: true, noSubsFile: true })
+    eq([(await raw.findEpisodeServer(epOf(1), "HD-2")).videoSources[0].subtitles, seherr(raw)], [[], []], "flix: a release FlixCloud marks as having no subtitles plays without them quietly")
+
+    const other = mkFlix()
+    eq([await err(other.findEpisodeServer(epOf(1), "HD-1")), await err(other.findEpisodeServer(epOf(1), "H-SUB")), other.hits], ["HD-1 is not offered for this episode", "H-SUB is not offered for this episode", []], "flix: an undeclared server name fails without a request")
+    const none = mkFlix()
+    eq([await err(mkFlix().findEpisodeServer(epOf(9), "HD-2")), await err(none.findEpisodeServer(epOf(8), "HD-2"))], ["HD-2 is not offered for this episode", "HD-2 is not offered for this episode"], "flix: an episode with only a hardsub entry, or none, does not offer HD-2")
+    await err(none.findEpisodeServer(epOf(8), "HD-2"))
+    eq(none.hits, ["/api/flix/154587/8", "/api/flix/154587/8"], "flix: an empty server list is not cached, so a newly uploaded episode shows up on the next try")
+    eq([await err(mkFlix().findEpisodeServer(epOf(2, "dub"), "HD-2")), (await mkFlix({ prefs: { dub: "on" } }).findEpisodeServer(epOf(2, "dub"), "HD-2")).videoSources[0].url, await err(mkFlix({ prefs: { dub: "on" } }).findEpisodeServer(epOf(3, "dub"), "HD-2"))], ["dub is turned off in this extension's settings", "https://fetch8.flixcloud.cc/download/file-aid2?token=eyJ.a%2Bb%2Fc%3D", "HD-2 is not offered for this episode"], "flix: a dub episode needs the setting and a dub entry")
+
+    eq([
+        await err(mkFlix({ probe: 429 }).findEpisodeServer(epOf(1), "HD-2")),
+        await err(mkFlix({ probe: 403 }).findEpisodeServer(epOf(1), "HD-2")),
+        await err(mkFlix({ gone: true }).findEpisodeServer(epOf(1), "HD-2")),
+        await err(mkFlix({ dShape: true }).findEpisodeServer(epOf(1), "HD-2")),
+        await err(mkFlix({ flixStatus: 503 }).findEpisodeServer(epOf(1), "HD-2")),
+        await err(mkFlix({ down: true }).search(frieren())),
+    ], [
+        "HD-2: FlixCloud's download server is over its daily request limit; it usually recovers at 00:00 UTC",
+        "HD-2: FlixCloud's download link answered HTTP 403 without a video",
+        "HD-2: FlixCloud no longer has this video",
+        "HD-2: FlixCloud's video page came in a shape this extension does not understand - it needs an update",
+        "Re:ANIME's server list answered HTTP 503",
+        "Re:ANIME search could not be found (DNS)",
+    ], "flix: a rate-limited worker, a refused link, a removed video, a changed page, a failing API and DNS each say what failed")
+    const htmlFlix = { flixHtml: true }
+    const hf = mkFlix(htmlFlix)
+    const hf1 = await err(hf.findEpisodeServer(epOf(1), "HD-2"))
+    htmlFlix.flixHtml = false
+    eq([hf1, (await hf.findEpisodeServer(epOf(1), "HD-2")).server, seherr(hf)], ["Re:ANIME's server list answered something other than JSON - this extension needs an update", "HD-2", ["aq-flixcloud server: Re:ANIME's server list answered something other than JSON - this extension needs an update"]], "flix: a non-JSON server list (Seanime's json() gives null) is reported as such and not cached")
+    eq([
+        await err(mkFlix({ flixShape: true }).findEpisodeServer(epOf(1), "HD-2")),
+        await err(mkFlix({ searchHtml: true }).search(frieren())),
+        await err(mkFlix({ searchShape: true }).search(frieren())),
+        await err(mkFlix({ searchHtml: true }).search(manual("frieren"))),
+    ], [
+        "Re:ANIME's server list came in a shape this extension does not understand - it needs an update",
+        "Re:ANIME search answered something other than JSON - this extension needs an update",
+        "Re:ANIME search came in a shape this extension does not understand - it needs an update",
+        "Re:ANIME search answered something other than JSON - this extension needs an update",
+    ], "flix: a reshaped server list, a non-JSON or reshaped search answer each say so instead of 'not offered' or no match")
+    const dead = mkFlix({ probe: 429 })
+    await err(dead.findEpisodeServer(epOf(1), "HD-2"))
+    eq([...dead.store.keys()].filter((k) => k.indexOf(":video:") !== -1), [], "flix: a link that failed its probe is not reused, so the next try fetches a fresh token")
+    eq(dead.logs.map((l) => /^error SEHERRv1 \{"t":\d+,"ext":"aq-flixcloud","scope":"server","msg":"HD-2: FlixCloud's download server is over/.test(l)), [true], "flix: a failure is reported once on the error channel with the extension id")
+    const flaky = { flixStatus: 502 }
+    const heal = mkFlix(flaky)
+    const first = await err(heal.findEpisodeServer(epOf(1), "HD-2"))
+    flaky.flixStatus = 0
+    eq([first, (await heal.findEpisodeServer(epOf(1), "HD-2")).server], ["Re:ANIME's server list answered HTTP 502", "HD-2"], "flix: a failed lookup is not cached")
+    eq([load("flixcloud", { $getUserPreference: (n) => ({ baseUrl: "https://reanime.to/" })[n] }).base, load("flixcloud", { $getUserPreference: () => "{{baseUrl}}" }).base], ["https://reanime.to", "https://reanime.cz"], "flix: the domain setting is used without its trailing slash and a placeholder falls back")
+}
+
 console.log("error channel")
 {
     const out = []

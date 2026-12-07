@@ -1,0 +1,26 @@
+{
+  "id": "aq-miruro",
+  "name": "Miruro",
+  "version": "0.1.0",
+  "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/miruro/manifest.json",
+  "language": "typescript",
+  "type": "onlinestream-provider",
+  "description": "Miruro's own copies, matched by AniList id. Soft Sub carries every subtitle language (and on many titles every audio language), Hard Sub has English burned in, Dub is the English dub (MegaPlay's copy when Miruro's own would start in Japanese).",
+  "author": "aquaryuo",
+  "icon": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/miruro/icon.png",
+  "website": "https://miruro.cx",
+  "lang": "en",
+  "payloadURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/miruro/provider.ts",
+  "userConfig": {
+    "version": 1,
+    "requiresConfig": false,
+    "fields": [
+      {
+        "type": "text",
+        "name": "baseUrl",
+        "label": "Site domain",
+        "default": "https://miruro.cx"
+      }
+    ]
+  }
+}
