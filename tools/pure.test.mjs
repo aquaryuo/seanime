@@ -664,6 +664,8 @@ console.log("kickassanime")
     eq(vid.m3u8, "https://hls.cdn.test/manifest/a/master.m3u8", "player: the props attribute is decoded once, so an escaped quote in a title cannot break it, and a protocol-relative manifest is made absolute")
     eq(vid.subs.map((s) => [s.lang, s.origin]), [["ar", "https://subs.test/a.vtt"], ["en", "https://subs.test/e.srt"], ["en", "https://subs.test/s.vtt"]], "player: three-letter track codes fold to two letters and a https:/// link is repaired")
     eq(p.buildSubs(vid.subs).map((s) => [s.language, s.isDefault]), [["English", true], ["Arabic", false], ["English [Signs & Songs]", false]], "subs: full English dialogue is the default ahead of an earlier track and of signs")
+    const cr = p.buildSubs(Array.from({ length: 64 }, (_, i) => ({ lang: i === 60 ? "en" : "ar", label: i === 60 ? "English" : i < 47 ? `Arabic ${i}` : `Arabic ${i} [Signs]`, origin: `https://subs.test/${i}.vtt` })))
+    eq([cr.length, cr[0].url, cr[0].isDefault, cr.filter((s) => /Signs/.test(s.language)).length], [50, "https://subs.test/60.vtt", true, 2], "subs: a 64-track release is cut to ws.ryuo.to's 50, keeping the default and dropping signs tracks first")
     eq(p.parsePlayer(player("https:////bl.cdn.test/mpd/1/master.mpd", [])).m3u8, "", "player: a DASH manifest is not offered as a stream")
 
     const card = (slug, title, title_en, type, year, locales) => ({ slug, title, title_en, type, year, locales, episode_count: 0 })
