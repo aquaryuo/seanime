@@ -26,19 +26,6 @@
     "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/animepahe/manifest.json"
   },
   {
-    "id": "aq-aniwaves",
-    "name": "aniwaves",
-    "version": "0.1.0",
-    "description": "Only aniwaves compatibility layer you'll ever need. Vidplay plays hard-sub and dub HLS up to 1080p; DatSaV adds 720p/480p/360p mp4 on newer releases.",
-    "author": "aquaryuo",
-    "type": "onlinestream-provider",
-    "language": "typescript",
-    "lang": "en",
-    "icon": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/aniwaves/icon.png",
-    "website": "https://aniwaves.tv",
-    "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/aniwaves/manifest.json"
-  },
-  {
     "id": "aq-flixcloud",
     "name": "FlixCloud",
     "version": "0.1.0",
