@@ -127,7 +127,7 @@ class Provider implements AnimeProvider {
         const out: EpisodeServer = {
             server: "Haifa CDN",
             headers: {},
-            videoSources: [{ url: e.stream, type: "m3u8", quality: "auto", subtitles: subs.filter((t) => t.isDefault).concat(subs.filter((t) => !t.isDefault)) }],
+            videoSources: [{ url: e.stream, type: "m3u8", quality: "auto", subtitles: subs.filter((t) => t.isDefault).concat(subs.filter((t) => !t.isDefault)).slice(0, 50) }],
         }
         const skips: NonNullable<EpisodeServer["skips"]> = []
         for (const c of Array.isArray(e.chapters) ? e.chapters : []) {

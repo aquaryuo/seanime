@@ -89,6 +89,7 @@ console.log("haifacdn")
             ],
         },
         "/episodes/en": { stream: "https://x/en.m3u8", audio: [{ label: "Japanese", language: "jpn" }, { label: "English", language: "eng" }], subtitles: [] },
+        "/episodes/many": { stream: "https://x/many.m3u8", audio: [{ label: "Japanese", language: "jpn" }], subtitles: Array.from({ length: 64 }, (_, i) => ({ label: "Track " + i, language: i === 60 ? "eng" : "ara", default: i === 60, url: "https://x/" + i + ".vtt" })) },
     }
     const answers = {
         777777: { ok: true, duplicate: false, request: { title: "That Time I Got Reincarnated as a Slime Season 3", already_in_library: false } },
@@ -178,6 +179,8 @@ console.log("haifacdn")
         ["https://x/ja.m3u8", "m3u8", ["English*", "Spanish (Latin America)", "Spanish", "fin"], 0],
         "server: the master playlist plays as is with no headers; tracks are named by their label, a missing label falls back to the code, and English leads as the default when none is marked")
     eq((await p.findEpisodeServer({ id: "es$sub", number: 1, url: "" }, "Haifa CDN")).videoSources[0].subtitles.map((s) => s.language + (s.isDefault ? "*" : "")), ["Spanish*", "English"], "server: a track the API marks default stays the default")
+    const many = (await p.findEpisodeServer({ id: "many$sub", number: 1, url: "" }, "Haifa CDN")).videoSources[0].subtitles
+    eq([many.length, many[0].url, many[0].isDefault, many[49].url], [50, "https://x/60.vtt", true, "https://x/48.vtt"], "server: a 64-track episode is cut to ws.ryuo.to's 50, keeping the default")
     let noDub = ""
     try { await p.findEpisodeServer({ id: "ja$dub", number: 1, url: "" }, "Haifa CDN") } catch (e) { noDub = String(e) }
     eq([noDub, (await p.findEpisodeServer({ id: "en$dub", number: 1, url: "" }, "Haifa CDN")).videoSources[0].url], ["Haifa CDN: this episode has no English audio", "https://x/en.m3u8"], "server: dub needs an English audio track")
