@@ -48,7 +48,7 @@ class Provider implements AnimeProvider {
 
     private async items(q: string): Promise<any[]> {
         if (!q) return []
-        const d = await this.data("search", `/search/__data.json?q=${encodeURIComponent(q)}`)
+        const d = await this.data("search", `/search/__data.json?q=${encodeURIComponent(Array.from(q).slice(0, 200).join(""))}`)
         if (d.page && d.page.error) throw this.fail("search", `Miruro's search failed (${String(d.page.error.message || d.page.error).slice(0, 80)}) - retry in a minute`)
         const items = d.page ? d.chunk(d.page.items) : undefined
         if (!Array.isArray(items)) throw this.fail("search", this.shape)
@@ -69,7 +69,7 @@ class Provider implements AnimeProvider {
         const out = l.episodes
             .filter((e) => e.number <= max)
             .map((e) => ({ id: `${mid}$${l.slug}$${e.number}$${audio}`, number: e.number, url: `${this.base}/watch/${mid}/${l.slug}?ep=${e.number}`, title: e.title || undefined }))
-        if (out.length === 0) throw this.fail("episodes", `Miruro lists no ${audio} episodes for this title`, dub ? "info" : undefined)
+        if (out.length === 0) throw this.fail("episodes", `Miruro lists no ${audio} episodes for this title`, "info")
         return out
     }
 
@@ -139,9 +139,10 @@ class Provider implements AnimeProvider {
         $store.set(`miruro:slug:${id}`, s)
         const src = d.chunk(d.page.sourcesData)
         const eps = d.chunk(d.page.episodesData)
-        if (!src || !Array.isArray(src.tracks) || !eps || !Array.isArray(eps.episodes)) throw this.fail("watch", "Miruro did not send this episode's sources - retry in a minute (if it keeps happening, the extension needs an update)")
+        const tracks = src && Array.isArray(src.tracks) ? src.tracks : undefined
+        if (!eps || !Array.isArray(eps.episodes) || (!tracks && eps.episodes.length > 0)) throw this.fail("watch", "Miruro did not send this episode's sources - retry in a minute (if it keeps happening, the extension needs an update)")
         const kinds: Kinds = {}
-        for (const t of src.tracks as any[]) {
+        for (const t of (tracks || []) as any[]) {
             for (const p of (t && Array.isArray(t.providers) ? t.providers : []) as any[]) {
                 const key = p && p.provider === "sun" ? t.track : p && p.provider === "bee" && t.track === "dub" ? "bee" : ""
                 if (!key) continue

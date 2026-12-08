@@ -92,7 +92,7 @@
   {
     "id": "aq-miruro",
     "name": "Miruro",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Miruro's own copies, matched by AniList id. Soft Sub carries every subtitle language (and on many titles every audio language), Hard Sub has English burned in, Dub is the English dub (MegaPlay's copy when Miruro's own would start in Japanese).",
     "author": "aquaryuo",
     "type": "onlinestream-provider",
