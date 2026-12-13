@@ -1793,9 +1793,11 @@ console.log("flixcloud")
                     const list = o.tracks || (o.many ? Array.from({ length: 60 }, (_, i) => track(i, `Lang ${i}`)) : [track(0, "Arabic (Saudi Arabia)"), track(1, "English (Track 2 (ENG))", o.noDefault ? false : true), track(1, "English (Track 2 (ENG))"), track(2, "German (Track 4 (GER))", false, "srt"), track(3, 'English (Signs \\"S\\")'), track(4, "English (PGS)", false, "sup")])
                     return reply({}, 200, `<script>kit.start(app,{data:{subtitles:[${list.join(",")}],ios_ua:false}})</script>`)
                 }
+                if (/^https:\/\/fetch8\.flixcloud\.cc\/download\/file-\w+\/progress$/.test(url)) return o.progressDown ? Promise.reject(new Error("timeout")) : reply({}, 200, `data: {"percent":40,"status":"building"}\n\ndata: {"percent":100,"status":"${o.buildFails ? "failed" : "ready"}"}\n\n`)
                 m = /^https:\/\/fetch8\.flixcloud\.cc\/download\/file-\w+\?token=(.*)$/.exec(url)
                 if (m) {
                     if (o.probe === 429) return reply({}, 429, "<title>This website has been temporarily rate limited | dl.spacedl.top | Cloudflare</title>")
+                    if (o.build && o.build.shift()) return reply({ percent: 0, progress_url: "/download/file-aid1/progress", speed: "", status: "queued" }, 202)
                     if (o.probe) return reply({ error: "nope" }, o.probe)
                     return reply({}, 206, "\x1aEߣ")
                 }
@@ -1904,6 +1906,14 @@ console.log("flixcloud")
         "Re:ANIME's server list answered HTTP 503",
         "Re:ANIME search could not be found (DNS)",
     ], "flix: a rate-limited worker, a refused link, a removed video, a changed page, a failing API and DNS each say what failed")
+    const built = mkFlix({ build: [true] })
+    const bv = await built.findEpisodeServer(epOf(1), "HD-2")
+    eq([bv.server, built.hits.slice(-3), built.sent.slice(-2)[0]], ["HD-2", ["/download/file-aid1?token=eyJ.a%2Bb%2Fc%3D", "/download/file-aid1/progress", "/download/file-aid1?token=eyJ.a%2Bb%2Fc%3D"], { Accept: "text/event-stream", Referer: "https://flixcloud.cc/" }], "flix: a video FlixCloud builds on demand (HTTP 202) waits on its progress stream, then probes once more")
+    eq([
+        await err(mkFlix({ build: [true], buildFails: true }).findEpisodeServer(epOf(1), "HD-2")),
+        await err(mkFlix({ build: [true, true] }).findEpisodeServer(epOf(1), "HD-2")),
+        (await mkFlix({ build: [true], progressDown: true }).findEpisodeServer(epOf(1), "HD-2")).server,
+    ], ["HD-2: FlixCloud could not prepare this video", "HD-2: FlixCloud is still preparing this video - retry in a minute", "HD-2"], "flix: a failed build says so, a build still running after the wait says to retry, and a dropped progress stream still probes again")
     const htmlFlix = { flixHtml: true }
     const hf = mkFlix(htmlFlix)
     const hf1 = await err(hf.findEpisodeServer(epOf(1), "HD-2"))
@@ -1942,7 +1952,7 @@ console.log("kuroko")
         { name: "Inazuma Sub", provider: "anikoto", type: "sub", quality: "1080p", url: "/p/SUB", isM3U8: true, subs: o.manySubs ? Array.from({ length: 60 }, (_x, i) => sub(`Lang ${i}`, i)) : [sub("Arabic", "ara"), sub("English", "eng"), sub("French (- Francais(France))", "fre"), sub("English", "eng")], intro: { start: 0, end: 89 } },
         o.noDub ? undefined : { name: "Inazuma Dub", provider: "anikoto", type: "dub", quality: "1080p", url: "/p/DUB", isM3U8: true, subs: [sub("English - Forced", "engf"), sub("English", "engd")] },
         salt("Japanese"), salt("Hindi", "1080p", "c/2/4/423ebc.890433072.4"), salt("Tamil"), salt("English", "720p"), salt("Hindi"), salt("Telugu"),
-        { name: "Kuroko Server 1 (Dub)", provider: "kuroko-1", type: "dub", quality: "1080p", url: "/media/TOKEN", isM3U8: true, subs: [] },
+        { name: "Kuroko Server 1 (Dub)", provider: "kuroko-1", type: "dub", quality: "1080p", url: "/media/TOKEN", isM3U8: true, subs: [sub("English", "k1")] },
     ].filter((s) => !!s && !(o.noSalt && s.provider === "animesalt"))
     const mkKuroko = (o = {}) => {
         const store = new Map()
@@ -1982,7 +1992,7 @@ console.log("kuroko")
     const epOf = (n, audio = "sub") => ({ id: `154587$${n}$${audio}`, number: n, url: "" })
     const W = "https://kuroko.cc/api/stream?url="
 
-    eq(load("kuroko").getSettings(), { episodeServers: ["Inazuma", "AnimeSalt"], supportsDub: true }, "kuroko: two stable servers and dub support")
+    eq(load("kuroko").getSettings(), { episodeServers: ["Inazuma", "AnimeSalt", "Kuroko Server 1"], supportsDub: true }, "kuroko: three stable servers and dub support")
     const k = mkKuroko()
     eq(await k.search(find()), [{ id: "154587$sub", title: "Frieren: Beyond Journey’s End", url: "https://kuroko.cc/details?id=154587", subOrDub: "both" }], "kuroko: search looks the AniList id up directly")
     eq([await k.search(find()), k.hits], [[{ id: "154587$sub", title: "Frieren: Beyond Journey’s End", url: "https://kuroko.cc/details?id=154587", subOrDub: "both" }], ["/index.php?page=api.search&ids=154587"]], "kuroko: a second search of the same title comes from the cache")
@@ -2008,12 +2018,15 @@ console.log("kuroko")
     const saltDub = await s.findEpisodeServer(epOf(1, "dub"), "AnimeSalt")
     const up = (u) => [u.split("/as/m/")[0], Buffer.from(u.split("/as/m/")[1].split(".")[0], "base64url").toString()]
     eq(saltDub.videoSources.map((v) => [up(v.url), v.type, v.quality]), [[["https://kuroko.cc", "https://h0st.sssrr.org/sora/700/tok"], "mp4", "English"], [["https://kuroko.cc", "https://h0st.sssrr.org/sora/500/tok"], "mp4", "Tamil"], [["https://kuroko.cc", "https://h0st.sssrr.org/sora/500/tok"], "mp4", "Hindi"], [["https://kuroko.cc", "https://h0st.sssrr.org/sora/600/tok"], "mp4", "Telugu"]], "kuroko: AnimeSalt offers one MP4 per dub language, labelled by language only, English first, Japanese, scrambled non-sora files and repeats dropped")
+    const k1 = await s.findEpisodeServer(epOf(1, "dub"), "Kuroko Server 1")
+    eq([k1.server, k1.headers, k1.videoSources.map((v) => [v.url, v.type, v.quality, v.subtitles.map((x) => x.language)])], ["Kuroko Server 1", { "Sec-Fetch-Site": "same-origin" }, [["https://kuroko.cc/media/TOKEN", "m3u8", "1080p", ["English"]]]], "kuroko: Kuroko Server 1 plays kuroko's own HLS with the same-origin header")
+    eq(await err(s.findEpisodeServer(epOf(1), "Kuroko Server 1")), "Kuroko Server 1 Sub is not offered for episode 1", "kuroko: Kuroko Server 1 without a sub copy says so")
     eq(s.hits.filter((h) => h.indexOf("api.stream") !== -1), ["/index.php?page=api.stream&id=154587&ep=1"], "kuroko: every server of an episode shares one source lookup")
     eq(await err(s.findEpisodeServer(epOf(1), "AnimeSalt")), "AnimeSalt is offered for dubs only (its Japanese copy has no subtitles)", "kuroko: AnimeSalt is not offered for subs")
     eq(await err(mkKuroko({ noDub: true }).findEpisodeServer(epOf(2, "dub"), "Inazuma")), "Inazuma Dub is not offered for episode 2", "kuroko: an episode without Inazuma's dub says so")
     eq(await err(mkKuroko({ noSalt: true }).findEpisodeServer(epOf(2, "dub"), "AnimeSalt")), "AnimeSalt is not offered for episode 2", "kuroko: an episode without AnimeSalt says so")
     eq(await err(mkKuroko({ empty: true }).findEpisodeServer(epOf(2), "Inazuma")), "Inazuma Sub is not offered for episode 2", "kuroko: an episode with no sources offers nothing")
-    eq(await err(s.findEpisodeServer(epOf(1), "Kuroko Server 1")), "Kuroko Server 1 is not offered for this episode", "kuroko: an unknown server name is not offered")
+    eq(await err(s.findEpisodeServer(epOf(1), "Kuroko Server 2")), "Kuroko Server 2 is not offered for this episode", "kuroko: an unknown server name is not offered")
     eq((await mkKuroko({ manySubs: true }).findEpisodeServer(epOf(1), "Inazuma")).videoSources[0].subtitles.length, 50, "kuroko: subtitles are capped at 50 tracks")
 
     eq(await err(mkKuroko({ status: 429 }).findEpisodeServer(epOf(1), "Inazuma")), "kuroko.cc is busy (HTTP 429) - retry in a minute", "kuroko: a rate limit says to retry")

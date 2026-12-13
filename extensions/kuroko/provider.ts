@@ -6,11 +6,11 @@ type Entry = { id: string; title: string; sub: number }
 class Provider implements AnimeProvider {
     private base = this.cfg("baseUrl", "https://kuroko.cc").replace(/\/+$/, "")
     private headers = { "Sec-Fetch-Site": "same-origin" }
-    private ttl = 300000
+    private ttl = 60000
     private shape = "kuroko.cc answered in a shape this extension does not understand - it needs an update"
 
     getSettings(): Settings {
-        return { episodeServers: ["Inazuma", "AnimeSalt"], supportsDub: true }
+        return { episodeServers: ["Inazuma", "AnimeSalt", "Kuroko Server 1"], supportsDub: true }
     }
 
     async search(opts: SearchOptions): Promise<SearchResult[]> {
@@ -41,7 +41,8 @@ class Provider implements AnimeProvider {
         const ep = parseInt(num, 10)
         const dub = audio === "dub"
         if (server === "AnimeSalt" && !dub) throw this.fail("server", "AnimeSalt is offered for dubs only (its Japanese copy has no subtitles)", "info")
-        if (server !== "Inazuma" && server !== "AnimeSalt") throw this.fail("server", `${server} is not offered for this episode`, "info")
+        const hls: { [name: string]: string } = { Inazuma: "anikoto", "Kuroko Server 1": "kuroko-1" }
+        if (!hls[server] && server !== "AnimeSalt") throw this.fail("server", `${server} is not offered for this episode`, "info")
         const key = `kuroko:src:${al}:${ep}`
         let list = this.readCache<Source[]>(key, this.ttl)
         if (!list) {
@@ -49,9 +50,9 @@ class Provider implements AnimeProvider {
             this.writeCache(key, list)
         }
         const usable = list.filter((s) => !!s && typeof s.url === "string" && !!s.url)
-        if (server === "Inazuma") {
-            const s = usable.filter((x) => x.provider === "anikoto" && (x.type || "sub") === audio)[0]
-            if (!s) throw this.fail("server", `Inazuma ${dub ? "Dub" : "Sub"} is not offered for episode ${ep}`, "info")
+        if (hls[server]) {
+            const s = usable.filter((x) => x.provider === hls[server] && (x.type || "sub") === audio)[0]
+            if (!s) throw this.fail("server", `${server} ${dub ? "Dub" : "Sub"} is not offered for episode ${ep}`, "info")
             return { server, headers: this.headers, videoSources: [{ url: this.abs(s.url as string), type: s.isM3U8 ? "m3u8" : "mp4", quality: s.quality || "auto", subtitles: this.subtitles(s.subs, dub) }] }
         }
         const seen: { [q: string]: boolean } = {}

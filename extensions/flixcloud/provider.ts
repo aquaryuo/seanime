@@ -191,7 +191,7 @@ class Provider implements AnimeProvider {
         return { list, ok: page !== "" && !(expected && found === 0) }
     }
 
-    private async probe(url: string): Promise<void> {
+    private async probe(url: string, wait = true): Promise<void> {
         let res: FetchResponse
         try {
             res = await fetch(url, { headers: { Range: "bytes=0-3", Referer: `${this.flix}/` } })
@@ -201,6 +201,16 @@ class Provider implements AnimeProvider {
         const head = res.text()
         if ((res.status === 206 || res.status === 200) && head.charCodeAt(0) === 0x1a && head.charAt(1) === "E") return
         if (res.status === 429 || /rate limited/i.test(head)) throw this.fail("server", "HD-2: FlixCloud's download server is over its daily request limit; it usually recovers at 00:00 UTC")
+        const job = res.status === 202 ? /"progress_url"\s*:\s*"(\/download\/[\w-]+\/progress)"/.exec(head) : null
+        if (job && wait) {
+            let progress = ""
+            try {
+                progress = (await fetch(url.replace(/^(https:\/\/[^/]+).*$/, "$1") + job[1], { headers: { Accept: "text/event-stream", Referer: `${this.flix}/` } })).text()
+            } catch (_e) {}
+            if (/"status"\s*:\s*"failed"/.test(progress)) throw this.fail("server", "HD-2: FlixCloud could not prepare this video")
+            return this.probe(url, false)
+        }
+        if (job) throw this.fail("server", "HD-2: FlixCloud is still preparing this video - retry in a minute")
         throw this.fail("server", `HD-2: FlixCloud's download link answered HTTP ${res.status} without a video`)
     }
 

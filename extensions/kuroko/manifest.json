@@ -1,11 +1,11 @@
 {
   "id": "aq-kuroko",
   "name": "Kuroko",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/kuroko/manifest.json",
   "language": "typescript",
   "type": "onlinestream-provider",
-  "description": "kuroko.cc's copies, matched by AniList id and streamed through kuroko's own proxy. Inazuma is MegaPlay's sub or English dub with subtitles. AnimeSalt (dub only) carries English, Hindi, Tamil, Telugu and other dubs as MP4s; pick the language in the Quality menu.",
+  "description": "kuroko.cc's copies, matched by AniList id and streamed through kuroko's own proxy. Inazuma is MegaPlay's sub or English dub with subtitles. Kuroko Server 1 is kuroko's own copy, often with several audio languages (switch them in the audio menu). AnimeSalt (dub only) carries English, Hindi, Tamil, Telugu and other dubs as MP4s; pick the language in the Quality menu.",
   "author": "aquaryuo",
   "icon": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/kuroko/icon.png",
   "website": "https://kuroko.cc",
