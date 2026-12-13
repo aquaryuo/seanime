@@ -893,6 +893,16 @@ console.log("mkissa")
     const okGot = await ok.s.findEpisodeServer({ id: "ReHMC7TQnch3C6z8j$sub$2", number: 2, url: "" }, "Auto")
     eq([okGot.videoSources[0].url, okGot.headers.Referer], ["https://vd.okcdn.ru/x.m3u8", "https://ok.ru/"], "server: ok.ru metadata gives its HLS manifest")
 
+    const ytUrl = "https://tools.fast4speed.rsvp/media5/videos/ReHMC7TQnch3C6z8j/sub/1?Authorization=sig"
+    const ytSources = [{ sourceUrl: "https://mp4upload.com/embed-abc.html", sourceName: "Mp4", priority: 4 }, { sourceUrl: ytUrl, sourceName: "Yt-mp4", priority: 7.9 }]
+    const ytSent = []
+    const yt = site({ sources: ytSources, page: (url, opts) => (url === ytUrl ? (ytSent.push(opts.headers), reply(opts.headers.Referer ? 206 : 404, "")) : mp4(url)) })
+    const ytGot = await yt.s.findEpisodeServer({ id: "ReHMC7TQnch3C6z8j$sub$1", number: 1, url: "" }, "Auto")
+    eq([ytGot, ytSent], [{ server: "Auto", headers: { Referer: "https://mkissa.to/" }, videoSources: [{ url: ytUrl, type: "mp4", quality: "auto", subtitles: [] }] }, [{ Referer: "https://mkissa.to/", Range: "bytes=0-15" }]], "server: Yt-mp4 goes before mp4upload, checked with a 16-byte range and played with the site's referer")
+    const ytDead = site({ sources: ytSources, page: (url) => (url === ytUrl ? reply(404, " ") : mp4(url)) })
+    eq((await ytDead.s.findEpisodeServer({ id: "ReHMC7TQnch3C6z8j$sub$1", number: 1, url: "" }, "Auto")).videoSources[0].url, "https://a4.mp4upload.com:183/d/tok/video.mp4", "server: a dead Yt-mp4 link falls through to mp4upload")
+    eq(["media5/videos/a/sub/1", "videos/a/dub/2"].map((x) => yt.s.rank({ sourceUrl: "https://tools.fast4speed.rsvp/" + x })), [1, 1], "server: Yt-mp4 links are taken with or without a media shard in the path")
+
     const stale = site({ crypt: 1, sources: [{ sourceUrl: "https://mp4upload.com/embed-abc.html", sourceName: "Mp4" }], page: mp4 })
     await stale.s.findEpisodeServer({ id: "ReHMC7TQnch3C6z8j$sub$1", number: 1, url: "" }, "Auto")
     eq(stale.hits.slice(0, 4), ["https://api.mkissa.net/client-crypto/v1/bootstrap", "episode", "https://api.mkissa.net/client-crypto/v1/bootstrap", "episode"], "server: a stale crypto answer refetches the bootstrap and retries once")

@@ -167,8 +167,9 @@ class Provider implements AnimeProvider {
     private rank(s: Source): number {
         const u = s.sourceUrl || ""
         if (u.indexOf("--") === 0) return 0
-        if (/^https?:\/\/(?:www\.)?mp4upload\.com\/embed-/i.test(u)) return 1
-        if (/^https?:\/\/(?:www\.)?ok\.ru\/videoembed\//i.test(u)) return 2
+        if (/^https:\/\/tools\.fast4speed\.rsvp\/(?:media\d*\/)?videos\//i.test(u)) return 1
+        if (/^https?:\/\/(?:www\.)?mp4upload\.com\/embed-/i.test(u)) return 2
+        if (/^https?:\/\/(?:www\.)?ok\.ru\/videoembed\//i.test(u)) return 3
         return -1
     }
 
@@ -189,6 +190,12 @@ class Provider implements AnimeProvider {
                 videoSources.push({ url, type: hls ? "m3u8" : /\.mp4/.test(url) ? "mp4" : "unknown", quality: hls || !l.resolutionStr ? "auto" : String(l.resolutionStr), subtitles: this.buildSubs(subs) })
             }
             return videoSources.length ? { server: "Auto", headers: {}, videoSources } : undefined
+        }
+        if (/fast4speed\.rsvp\//i.test(u)) {
+            const headers = { Referer: `${this.baseUrl}/` }
+            const res = await fetch(u, { headers: { Referer: headers.Referer, Range: "bytes=0-15" }, timeout })
+            if (!res.ok) return undefined
+            return { server: "Auto", headers, videoSources: [{ url: u, type: "mp4", quality: "auto", subtitles: [] }] }
         }
         if (/mp4upload\.com/i.test(u)) {
             const html = await this.page(u.replace(/:\/\/mp4upload\.com/i, "://www.mp4upload.com"), timeout)
