@@ -1932,6 +1932,109 @@ console.log("flixcloud")
     eq([load("flixcloud", { $getUserPreference: (n) => ({ baseUrl: "https://reanime.to/" })[n] }).base, load("flixcloud", { $getUserPreference: () => "{{baseUrl}}" }).base], ["https://reanime.to", "https://reanime.cz"], "flix: the domain setting is used without its trailing slash and a placeholder falls back")
 }
 
+console.log("kuroko")
+{
+    const frieren = { id: "154587", title: "Frieren: Beyond Journey’s End", alt: "Sousou no Frieren", group: "anilist", sub: 3, dub: 0, episodes: 28, inCatalog: false, nextAiring: null, epMeta: [] }
+    const sub = (label, i) => ({ url: `/api/stream?url=${encodeURIComponent(`https://subs.example/${i}.vtt`)}&referer=https%3A%2F%2Fmegaplay.buzz%2F`, label })
+    const b64 = (u) => Buffer.from(u).toString("base64url")
+    const salt = (lang, q = "1080p", path = `sora/${lang.length}00/tok`) => ({ name: `AnimeSalt ${lang} ${q}`, provider: "animesalt", type: "multi", quality: q, url: `/as/m/${b64(`https://h0st.sssrr.org/${path}`)}.sig`, isM3U8: false, subs: [] })
+    const servers = (o) => [
+        { name: "Inazuma Sub", provider: "anikoto", type: "sub", quality: "1080p", url: "/p/SUB", isM3U8: true, subs: o.manySubs ? Array.from({ length: 60 }, (_x, i) => sub(`Lang ${i}`, i)) : [sub("Arabic", "ara"), sub("English", "eng"), sub("French (- Francais(France))", "fre"), sub("English", "eng")], intro: { start: 0, end: 89 } },
+        o.noDub ? undefined : { name: "Inazuma Dub", provider: "anikoto", type: "dub", quality: "1080p", url: "/p/DUB", isM3U8: true, subs: [sub("English - Forced", "engf"), sub("English", "engd")] },
+        salt("Japanese"), salt("Hindi", "1080p", "c/2/4/423ebc.890433072.4"), salt("Tamil"), salt("English", "720p"), salt("Hindi"), salt("Telugu"),
+        { name: "Kuroko Server 1 (Dub)", provider: "kuroko-1", type: "dub", quality: "1080p", url: "/media/TOKEN", isM3U8: true, subs: [] },
+    ].filter((s) => !!s && !(o.noSalt && s.provider === "animesalt"))
+    const mkKuroko = (o = {}) => {
+        const store = new Map()
+        const hits = []
+        const logs = []
+        const reply = (body, status = 200) => Promise.resolve({ ok: status < 400, status, url: "", cookies: {}, headers: {}, text: () => body, json: () => JSON.parse(body) })
+        const prov = load("kuroko", {
+            console: { log() {}, info() {}, warn: (s) => logs.push("warn " + s), error: (s) => logs.push("error " + s) },
+            $getUserPreference: (n) => (o.prefs || {})[n],
+            $store: { get: (k) => store.get(k), set: (k, v) => store.set(k, JSON.parse(JSON.stringify(v))), remove: (k) => store.delete(k), has: (k) => store.has(k) },
+            fetch: (url, init) => {
+                const h = (init && init.headers) || {}
+                hits.push(url.replace(/^https:\/\/[^/]+/, ""))
+                if (o.down) return Promise.reject(new Error(`Get "${url}": dial tcp: lookup kuroko.cc: no such host`))
+                if (h["Sec-Fetch-Site"] !== "same-origin") return reply('{"ok":false,"servers":[],"error":"forbidden"}', 403)
+                if (o.status) return reply(o.html ? "<html>busy</html>" : '{"ok":false,"error":"rate limited"}', o.status)
+                if (o.html) return reply("<!doctype html><html></html>")
+                const u = new URL(url)
+                const p = u.searchParams
+                if (p.get("page") === "api.search" && p.get("ids") !== null) return reply(JSON.stringify({ ok: true, results: p.get("ids") === "154587" ? [{ ...frieren, sub: o.subCount === undefined ? frieren.sub : o.subCount, nextAiring: o.next || null }] : [], took: 3 }))
+                if (p.get("page") === "api.search") return reply(JSON.stringify({ ok: true, results: [{ id: "182255", title: "Frieren: Beyond Journey’s End Season 2", group: "favorites", sub: 10 }, frieren, { id: "x", title: "bad" }], source: "mixed", took: 3 }))
+                if (p.get("page") === "api.stream") {
+                    if (o.backend) return reply(JSON.stringify({ ok: false, servers: [], error: o.backend }))
+                    if (o.unaired) return reply(JSON.stringify({ ok: false, servers: [], error: "Episode 3 hasn’t aired yet.", unaired: true, airsAt: 1797602400 }))
+                    if (o.renamed) return reply(JSON.stringify({ ok: true, sources: [] }))
+                    return reply(JSON.stringify({ ok: true, servers: o.empty ? [] : servers(o), took: 400 }))
+                }
+                return reply("", 404)
+            },
+        })
+        prov.hits = hits
+        prov.logs = logs
+        return prov
+    }
+    const err = (p) => p.then(() => "no error", (e) => String(e))
+    const find = (dub = false, id = 154587) => ({ query: "Frieren", dub, media: { id, romajiTitle: "Sousou no Frieren", englishTitle: "Frieren", synonyms: [], isAdult: false } })
+    const epOf = (n, audio = "sub") => ({ id: `154587$${n}$${audio}`, number: n, url: "" })
+    const W = "https://kuroko.cc/api/stream?url="
+
+    eq(load("kuroko").getSettings(), { episodeServers: ["Inazuma", "AnimeSalt"], supportsDub: true }, "kuroko: two stable servers and dub support")
+    const k = mkKuroko()
+    eq(await k.search(find()), [{ id: "154587$sub", title: "Frieren: Beyond Journey’s End", url: "https://kuroko.cc/details?id=154587", subOrDub: "both" }], "kuroko: search looks the AniList id up directly")
+    eq([await k.search(find()), k.hits], [[{ id: "154587$sub", title: "Frieren: Beyond Journey’s End", url: "https://kuroko.cc/details?id=154587", subOrDub: "both" }], ["/index.php?page=api.search&ids=154587"]], "kuroko: a second search of the same title comes from the cache")
+    eq((await k.search(find(true))).map((r) => r.id), ["154587$dub"], "kuroko: a dub search keys the result as dub")
+    eq(await mkKuroko().search(find(false, 21)), [], "kuroko: a title kuroko does not list is no result")
+    eq((await mkKuroko().search({ query: "frieren", dub: false, media: {} })).map((r) => r.id), ["182255$sub", "154587$sub"], "kuroko: a manual search lists the site's results and skips entries without a numeric id")
+    eq(await mkKuroko().findEpisodes("154587$sub"), [1, 2, 3].map((n) => ({ id: `154587$${n}$sub`, number: n, url: `https://kuroko.cc/watch?id=154587&ep=${n}` })), "kuroko: episodes run to the listed count, without kuroko's franchise-wide titles")
+    eq((await mkKuroko({ subCount: 12, next: { ep: 3, at: 1797602400, in: 400000 } }).findEpisodes("154587$dub")).map((e) => e.id), ["154587$1$dub", "154587$2$dub"], "kuroko: an airing show stops before its next airing episode, even when kuroko counts the whole season")
+    const none = mkKuroko({ subCount: 0 })
+    eq([await err(none.findEpisodes("154587$sub")), none.logs.map((l) => /^warn .*"lvl":"info"/.test(l))], ["kuroko.cc lists no episodes for this title yet", [true]], "kuroko: a title with no aired episode is a notice, not an error")
+    eq(await err(mkKuroko().findEpisodes("21$sub")), "kuroko.cc no longer lists this title - search again", "kuroko: a vanished title says so")
+
+    const s = mkKuroko()
+    const inaz = await s.findEpisodeServer(epOf(1), "Inazuma")
+    eq([inaz.server, inaz.headers, inaz.videoSources.map((v) => [v.url, v.type, v.quality])], ["Inazuma", { "Sec-Fetch-Site": "same-origin" }, [["https://kuroko.cc/p/SUB", "m3u8", "1080p"]]], "kuroko: Inazuma plays kuroko's proxied playlist with the same-origin header")
+    eq(inaz.videoSources[0].subtitles, [
+        { id: "0", url: W + "https%3A%2F%2Fsubs.example%2Feng.vtt&referer=https%3A%2F%2Fmegaplay.buzz%2F", language: "English", isDefault: true },
+        { id: "1", url: W + "https%3A%2F%2Fsubs.example%2Fara.vtt&referer=https%3A%2F%2Fmegaplay.buzz%2F", language: "Arabic", isDefault: false },
+        { id: "2", url: W + "https%3A%2F%2Fsubs.example%2Ffre.vtt&referer=https%3A%2F%2Fmegaplay.buzz%2F", language: "French (- Francais(France))", isDefault: false },
+    ], "kuroko: subtitles keep kuroko's wrapper (the player fetches them with the server headers), English first, duplicates dropped")
+    const dubbed = await s.findEpisodeServer(epOf(1, "dub"), "Inazuma")
+    eq([dubbed.videoSources[0].url, dubbed.videoSources[0].subtitles.map((x) => x.language)], ["https://kuroko.cc/p/DUB", ["English - Forced", "English"]], "kuroko: the dub plays Inazuma Dub with the forced English track first")
+    const saltDub = await s.findEpisodeServer(epOf(1, "dub"), "AnimeSalt")
+    const up = (u) => [u.split("/as/m/")[0], Buffer.from(u.split("/as/m/")[1].split(".")[0], "base64url").toString()]
+    eq(saltDub.videoSources.map((v) => [up(v.url), v.type, v.quality]), [[["https://kuroko.cc", "https://h0st.sssrr.org/sora/700/tok"], "mp4", "English"], [["https://kuroko.cc", "https://h0st.sssrr.org/sora/500/tok"], "mp4", "Tamil"], [["https://kuroko.cc", "https://h0st.sssrr.org/sora/500/tok"], "mp4", "Hindi"], [["https://kuroko.cc", "https://h0st.sssrr.org/sora/600/tok"], "mp4", "Telugu"]], "kuroko: AnimeSalt offers one MP4 per dub language, labelled by language only, English first, Japanese, scrambled non-sora files and repeats dropped")
+    eq(s.hits.filter((h) => h.indexOf("api.stream") !== -1), ["/index.php?page=api.stream&id=154587&ep=1"], "kuroko: every server of an episode shares one source lookup")
+    eq(await err(s.findEpisodeServer(epOf(1), "AnimeSalt")), "AnimeSalt is offered for dubs only (its Japanese copy has no subtitles)", "kuroko: AnimeSalt is not offered for subs")
+    eq(await err(mkKuroko({ noDub: true }).findEpisodeServer(epOf(2, "dub"), "Inazuma")), "Inazuma Dub is not offered for episode 2", "kuroko: an episode without Inazuma's dub says so")
+    eq(await err(mkKuroko({ noSalt: true }).findEpisodeServer(epOf(2, "dub"), "AnimeSalt")), "AnimeSalt is not offered for episode 2", "kuroko: an episode without AnimeSalt says so")
+    eq(await err(mkKuroko({ empty: true }).findEpisodeServer(epOf(2), "Inazuma")), "Inazuma Sub is not offered for episode 2", "kuroko: an episode with no sources offers nothing")
+    eq(await err(s.findEpisodeServer(epOf(1), "Kuroko Server 1")), "Kuroko Server 1 is not offered for this episode", "kuroko: an unknown server name is not offered")
+    eq((await mkKuroko({ manySubs: true }).findEpisodeServer(epOf(1), "Inazuma")).videoSources[0].subtitles.length, 50, "kuroko: subtitles are capped at 50 tracks")
+
+    eq(await err(mkKuroko({ status: 429 }).findEpisodeServer(epOf(1), "Inazuma")), "kuroko.cc is busy (HTTP 429) - retry in a minute", "kuroko: a rate limit says to retry")
+    eq(await err(mkKuroko({ status: 502, html: true }).search(find())), "kuroko.cc answered HTTP 502", "kuroko: an HTML error page names the status")
+    eq(await err(mkKuroko({ html: true }).search(find())), "kuroko.cc answered in a shape this extension does not understand - it needs an update", "kuroko: an HTML page instead of data is a shape error")
+    eq(await err(mkKuroko({ renamed: true }).findEpisodeServer(epOf(1), "Inazuma")), "kuroko.cc answered in a shape this extension does not understand - it needs an update", "kuroko: a renamed field is a shape error")
+    eq(await err(mkKuroko({ backend: "Stream backend is not reachable." }).findEpisodeServer(epOf(1), "Inazuma")), "kuroko.cc could not load this (Stream backend is not reachable.) - retry in a minute", "kuroko: the site's own failure reason is passed on")
+    const early = mkKuroko({ unaired: true })
+    eq([await err(early.findEpisodeServer(epOf(3), "Inazuma")), early.logs.map((l) => /^warn .*"lvl":"info"/.test(l))], ["kuroko.cc says this episode has not aired yet", [true]], "kuroko: an episode kuroko marks unaired is a notice, not a retry error")
+    eq(await err(mkKuroko({ status: 503, html: true }).findEpisodeServer(epOf(1), "Inazuma")), "kuroko.cc is busy (HTTP 503) - retry in a minute", "kuroko: an HTML 503 page gets the same retry wording as a JSON one")
+    eq(await err(mkKuroko({ down: true }).search(find())), "kuroko.cc could not be found (DNS)", "kuroko: a DNS failure is named")
+    const blocked = load("kuroko", { fetch: () => Promise.resolve({ ok: false, status: 403, text: () => '{"ok":false,"servers":[],"error":"forbidden"}' }) })
+    eq(await err(blocked.search(find())), "kuroko.cc refused the request (forbidden) - its request check changed, the extension needs an update", "kuroko: a refused request says the check changed")
+    const flaky = { backend: "Stream backend is not reachable." }
+    const heal = mkKuroko(flaky)
+    const first = await err(heal.findEpisodeServer(epOf(1), "Inazuma"))
+    delete flaky.backend
+    eq([first, (await heal.findEpisodeServer(epOf(1), "Inazuma")).server], ["kuroko.cc could not load this (Stream backend is not reachable.) - retry in a minute", "Inazuma"], "kuroko: a failed lookup is not cached")
+    eq([mkKuroko({ prefs: { baseUrl: "https://kuroko.to/" } }).base, mkKuroko({ prefs: { baseUrl: "{{baseUrl}}" } }).base], ["https://kuroko.to", "https://kuroko.cc"], "kuroko: the domain setting is used without its trailing slash and a placeholder falls back")
+}
+
 console.log("error channel")
 {
     const out = []

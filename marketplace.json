@@ -90,6 +90,19 @@
     "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/hentaihaven/manifest.json"
   },
   {
+    "id": "aq-kuroko",
+    "name": "Kuroko",
+    "version": "0.1.0",
+    "description": "kuroko.cc's copies, matched by AniList id and streamed through kuroko's own proxy. Inazuma is MegaPlay's sub or English dub with subtitles. AnimeSalt (dub only) carries English, Hindi, Tamil, Telugu and other dubs as MP4s; pick the language in the Quality menu.",
+    "author": "aquaryuo",
+    "type": "onlinestream-provider",
+    "language": "typescript",
+    "lang": "en",
+    "icon": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/kuroko/icon.png",
+    "website": "https://kuroko.cc",
+    "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/kuroko/manifest.json"
+  },
+  {
     "id": "aq-miruro",
     "name": "Miruro",
     "version": "0.1.1",
