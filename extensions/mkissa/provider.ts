@@ -109,7 +109,7 @@ class Provider implements AnimeProvider {
         if (!show || !show.availableEpisodesDetail) {
             const r = await this.gql("episodes", "query($_id:String!){show(_id:$_id){_id availableEpisodesDetail}}", { _id: showId })
             show = r && r.show
-            if (!show) return []
+            if (!show) throw this.fail("episodes", "mkissa: this show is no longer on mkissa - match it again", "info", "not_found")
             this.writeCache(`mkissa:show:${showId}`, show)
         }
         const list = (show.availableEpisodesDetail && show.availableEpisodesDetail[audio]) || []
@@ -134,13 +134,13 @@ class Provider implements AnimeProvider {
                 { showId, translationType: audio, episodeString: ep },
                 true
             )
-            if (!r || !r.episode) throw this.fail("server", `mkissa: episode ${ep} (${audio}) is not on mkissa`, "info")
+            if (!r || !r.episode) throw this.fail("server", `mkissa: episode ${ep} (${audio}) is not on mkissa`, "info", "not_found")
             sources = (r.episode.sourceUrls || []).filter((s: Source) => s && typeof s.sourceUrl === "string")
-            this.writeCache(ck, sources)
+            if (sources && sources.length > 0) this.writeCache(ck, sources)
         }
         const all = sources || []
         const cands = all.filter((s) => this.rank(s) >= 0).sort((a, b) => (a.slow ? 1 : 0) - (b.slow ? 1 : 0) || this.rank(a) - this.rank(b) || (b.priority || 0) - (a.priority || 0))
-        if (cands.length === 0) throw this.fail("server", `mkissa: episode ${ep} only has players this extension cannot play (${all.map((s) => s.sourceName).join(", ") || "none"})`)
+        if (cands.length === 0) throw this.fail("server", `mkissa: episode ${ep} only has players this extension cannot play (${all.map((s) => s.sourceName).join(", ") || "none"})`, undefined, all.length ? "not_offered" : "not_ready")
         const tried: string[] = []
         for (const s of cands) {
             if (Date.now() > deadline) break
@@ -299,17 +299,17 @@ class Provider implements AnimeProvider {
             try {
                 body = res.json()
             } catch (_e) {}
-            if (!body || typeof body !== "object") throw this.fail(scope, `mkissa: the site API failed (status ${res.status})`)
+            if (!body || typeof body !== "object") throw this.fail(scope, `mkissa: the site API failed (status ${res.status})`, undefined, this.httpCode(res.status))
             const msgs: string[] = (body.errors || []).map((e: any) => String((e && e.message) || ""))
-            if (msgs.some((m) => /too many requests/i.test(m))) throw this.fail(scope, this.busy)
+            if (msgs.some((m) => /too many requests/i.test(m))) throw this.fail(scope, this.busy, undefined, "rate_limited")
             const code = msgs.indexOf("NEED_CAPTCHA") !== -1 ? "NEED_CAPTCHA" : msgs.indexOf("CAPTCHA_INVALID") !== -1 ? "CAPTCHA_INVALID" : ""
             if (code) {
-                if (captcha && code === "CAPTCHA_INVALID") throw this.fail(scope, "mkissa: the site rejected the relayed captcha token (CAPTCHA_INVALID)")
+                if (captcha && code === "CAPTCHA_INVALID") throw this.fail(scope, "mkissa: the site rejected the relayed captcha token (CAPTCHA_INVALID)", undefined, "blocked")
                 const relay = this.cfg("captchaRelay", "").trim().replace(/\/+$/, "")
-                if (captcha) throw this.fail(scope, `${this.captchaRelayed} ${relay}/ and retry`)
-                if (!/^https?:\/\/[^\s/]+/i.test(relay)) throw this.fail(scope, `mkissa: the site asks for a captcha (${code}) for episode links from this server's IP`)
+                if (captcha) throw this.fail(scope, `${this.captchaRelayed} ${relay}/ and retry`, undefined, "blocked")
+                if (!/^https?:\/\/[^\s/]+/i.test(relay)) throw this.fail(scope, `mkissa: the site asks for a captcha (${code}) for episode links from this server's IP`, undefined, "blocked")
                 const got = await this.relayToken(relay)
-                if (typeof got === "string") throw this.fail(scope, `${this.captchaRelayed} ${relay}/ and retry (${got})`)
+                if (typeof got === "string") throw this.fail(scope, `${this.captchaRelayed} ${relay}/ and retry (${got})`, undefined, "blocked")
                 captcha = got
                 attempt--
                 continue
@@ -317,7 +317,7 @@ class Provider implements AnimeProvider {
             const crypto = msgs.filter((m) => /^AA_CRYPTO/.test(m))[0]
             if (crypto) {
                 if (attempt === 0 && /STALE|EXPIRED/.test(crypto)) continue
-                throw this.fail(scope, `mkissa: the site refused the sealed request (${crypto.slice(0, 60)}) - this extension needs an update`)
+                throw this.fail(scope, `mkissa: the site refused the sealed request (${crypto.slice(0, 60)}) - this extension needs an update`, undefined, "changed")
             }
             const data = body.data
             if (data && typeof data.tobeparsed === "string") {
@@ -325,10 +325,11 @@ class Provider implements AnimeProvider {
                     return this.open(boot as Boot, data.tobeparsed)
                 } catch (_e) {
                     if (attempt === 0) continue
-                    throw this.fail(scope, `mkissa: the sealed answer did not open with the build ${this.build} key - this extension needs an update`)
+                    throw this.fail(scope, `mkissa: the sealed answer did not open with the build ${this.build} key - this extension needs an update`, undefined, "changed")
                 }
             }
             if (msgs.length && (!data || Object.keys(data).every((k) => data[k] === null))) throw this.fail(scope, `mkissa: the site API answered with an error (${msgs[0].slice(0, 120)})`)
+            if (!data) throw this.fail(scope, `mkissa: the site API failed (status ${res.status})`, undefined, this.httpCode(res.status))
             return data
         }
     }
@@ -340,7 +341,7 @@ class Provider implements AnimeProvider {
         } catch (e) {
             throw this.fail(scope, `mkissa: the site ${this.net(e)}`)
         }
-        if (res.status === 429) throw this.fail(scope, this.busy)
+        if (res.status === 429) throw this.fail(scope, this.busy, undefined, "rate_limited")
         return res
     }
 
@@ -394,7 +395,7 @@ class Provider implements AnimeProvider {
             } catch (_e) {}
             if (!res.ok) {
                 const err = j && typeof j.error === "string" ? j.error.slice(0, 60) : ""
-                if (res.status === 404 && err === "unknown_build_id") throw this.fail(scope, `mkissa: the site retired build ${this.build} (bootstrap: unknown_build_id) - this extension needs an update`)
+                if (res.status === 404 && err === "unknown_build_id") throw this.fail(scope, `mkissa: the site retired build ${this.build} (bootstrap: unknown_build_id) - this extension needs an update`, undefined, "changed")
                 why = res.status === 403 && err === "invalid_boot_token" ? `mkissa: the site rejected the build ${this.build} boot token (invalid_boot_token) - this extension needs an update` : `mkissa: the handshake bootstrap answered ${res.status}${err ? ` ${err}` : ""}`
                 continue
             }
@@ -409,7 +410,7 @@ class Provider implements AnimeProvider {
             $store.set(ck, boot)
             return boot
         }
-        throw this.fail(scope, why)
+        throw this.fail(scope, why, undefined, /needs an update/.test(why) ? "changed" : undefined)
     }
 
     private aaReq(boot: Boot, qh: string): string {
@@ -636,8 +637,8 @@ class Provider implements AnimeProvider {
         return fallback
     }
 
-    private reportError(scope: string, message: string, lvl?: "warn" | "info"): void {
-        const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-mkissa", scope: scope, msg: this.plain(message), lvl: lvl })
+    private reportError(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): void {
+        const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-mkissa", scope: scope, msg: this.plain(message), lvl: lvl, code, retryAfter })
         if (lvl) console.warn(line)
         else console.error(line)
     }
@@ -654,8 +655,12 @@ class Provider implements AnimeProvider {
             .trim()
     }
 
-    private fail(scope: string, message: string, lvl?: "warn" | "info"): string {
-        this.reportError(scope, message, lvl)
+    private httpCode(status: number): string | undefined {
+        return status === 429 ? "rate_limited" : status === 401 || status === 403 ? "blocked" : status >= 500 ? "unavailable" : undefined
+    }
+
+    private fail(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): string {
+        this.reportError(scope, message, lvl, code, retryAfter)
         return message
     }
 

@@ -23,6 +23,7 @@ class Provider implements AnimeProvider {
     private learnedTtl = 18000000
     private deadline = 0
     private srcStatus = 0
+    private srcGone = false
 
     private cfg(name: string, fallback: string): string {
         try {
@@ -77,7 +78,7 @@ class Provider implements AnimeProvider {
             this.reportError(scope, `transport failure: ${this.why(e)}`)
             throw "the site could not be reached — check your connection or retry in a moment"
         }
-        if (res.status === 429) throw this.fail(scope, this.busy)
+        if (res.status === 429) throw this.fail(scope, this.busy, undefined, "rate_limited")
         return res
     }
 
@@ -174,7 +175,7 @@ class Provider implements AnimeProvider {
                 }
                 if (limited) {
                     if (cards > 0) break
-                    throw this.fail("search", this.busy)
+                    throw this.fail("search", this.busy, undefined, "rate_limited")
                 }
                 if (pageDoc) {
                     cards += this.parseSearchInto(pageDoc, audio, wantDub, seen, results, evidence, wantCount, sq.part || 0)
@@ -206,9 +207,9 @@ class Provider implements AnimeProvider {
         }
 
         this.invalidateBase()
-        if (unrecognized) throw this.fail("search", "the site's search layout was not recognized — the page loaded but carried neither result cards nor an empty result list, so this extension needs updating")
-        if (challenged) throw this.fail("search", "search blocked by the site's anti-bot challenge on all mirrors — retry later or switch mirrors (the custom solver does not affect search)")
-        throw this.fail("search", "search failed (site unreachable)")
+        if (unrecognized) throw this.fail("search", "the site's search layout was not recognized — the page loaded but carried neither result cards nor an empty result list, so this extension needs updating", undefined, "changed")
+        if (challenged) throw this.fail("search", "search blocked by the site's anti-bot challenge on all mirrors — retry later or switch mirrors (the custom solver does not affect search)", undefined, "blocked")
+        throw this.fail("search", "search failed (site unreachable)", undefined, "unavailable")
     }
 
     private baseTitle(s: string): string {
@@ -382,7 +383,7 @@ class Provider implements AnimeProvider {
                 episodes: !isNaN(total) && total > 0 && total <= 10000 ? total : 0,
                 movie: format === "movie",
             }
-            results.push({ id: this.withMeta(seriesUrl, audio, epCount, part), title, url: seriesUrl, subOrDub })
+            results.push({ id: this.withMeta(seriesUrl.replace(/^https?:\/\/[^/]+/i, ""), audio, epCount, part), title, url: seriesUrl, subOrDub })
         })
         if (cards > 0 && badges === 0 && !this.badgeReported) {
             this.badgeReported = true
@@ -435,7 +436,7 @@ class Provider implements AnimeProvider {
         const al = (parsed.base.match(/^mp:(m?\d+)$/) || [])[1]
         if (al) {
             const last = await this.mpLast(al, audio, parsed.epCount > 0 ? parsed.epCount : await this.alCount(al))
-            if (last < 1) throw this.fail("episodes", `MegaPlay lists no ${audio} episodes for this title`)
+            if (last < 1) throw this.fail("episodes", `MegaPlay lists no ${audio} episodes for this title`, undefined, "not_offered")
             const list: EpisodeDetails[] = []
             for (let n = 1; n <= last; n++) list.push({ id: this.withMeta(`mp:${al}:${n}`, audio, 0, 0), number: n, url: this.mpUrl(al, n, audio) })
             this.writeCache(cacheKey, list)
@@ -468,19 +469,20 @@ class Provider implements AnimeProvider {
         }
         if (!page) throw lastErr
         const seriesUrl = `${this.baseUrl}${path}`
-        if (this.isChallengeResponse(page, pageHtml)) throw this.fail("episodes", "the site is showing an anti-bot challenge on this mirror — retry later or switch mirrors")
-        if (!page.ok) throw this.fail("episodes", `episode page failed (status ${page.status})`)
+        if (this.isChallengeResponse(page, pageHtml)) throw this.fail("episodes", "the site is showing an anti-bot challenge on this mirror — retry later or switch mirrors", undefined, "blocked")
+        if (page.ok && !this.bodyIsSitePage(pageHtml)) throw this.fail("episodes", "no mirror answered with the site's own page - retry later or switch mirrors")
+        if (!page.ok) throw this.fail("episodes", `episode page failed (status ${page.status})`, undefined, page.status === 404 && this.bodyIsSitePage(pageHtml) ? "not_found" : this.httpCode(page.status))
         const seriesId = this.dataIdIn(pageHtml, ["#watch-main", "[id*='watch'][data-id]", "main [data-id]"], /data-id="(\d+)"/)
         if (!seriesId) {
-            throw this.fail("episodes", "could not determine series id (site layout may have changed)")
+            throw this.fail("episodes", "could not determine series id (site layout may have changed)", undefined, "changed")
         }
 
         const listRes = await this.guarded("episodes", `${this.baseUrl}/ajax/episode/list/${seriesId}`, {
             headers: this.ajaxHeaders(),
         })
         const listHtml = listRes.text()
-        if (this.isChallengeResponse(listRes, listHtml)) throw this.fail("episodes", "the site is showing an anti-bot challenge on this mirror — retry later or switch mirrors")
-        if (!listRes.ok) throw this.fail("episodes", `episode list failed (status ${listRes.status})`)
+        if (this.isChallengeResponse(listRes, listHtml)) throw this.fail("episodes", "the site is showing an anti-bot challenge on this mirror — retry later or switch mirrors", undefined, "blocked")
+        if (!listRes.ok) throw this.fail("episodes", `episode list failed (status ${listRes.status})`, undefined, this.httpCode(listRes.status))
         const listJson = this.parseJson<{ status: number; result: string }>(listHtml)
         if (!listJson || !listJson.result) throw this.fail("episodes", "empty episode list response")
 
@@ -525,8 +527,9 @@ class Provider implements AnimeProvider {
 
         episodes.sort((x, y) => x.number - y.number)
         const planned = parseInt((pageHtml.match(/Episodes:\s*<span>\s*(\d+)/) || [])[1] || "", 10) || 0
-        this.applySeasonWindow(episodes, parsed.epCount, parsed.part, Math.max(planned, maxNum))
-        if (episodes.length === 0) throw this.fail("episodes", `none of this part's episodes are out yet in ${audio}`)
+        const total = Math.max(planned, maxNum)
+        this.applySeasonWindow(episodes, parsed.epCount, parsed.part, total)
+        if (episodes.length === 0) throw this.fail("episodes", `none of this part's episodes are out yet in ${audio}`, undefined, maxNum > (parsed.part >= 2 ? total - parsed.epCount : 0) ? "not_offered" : "not_ready")
         this.writeCache(cacheKey, episodes)
         return episodes
     }
@@ -540,18 +543,19 @@ class Provider implements AnimeProvider {
         const mp = /^mp:(m?\d+):(\d+)$/.exec(dataIds)
         const mpUrl = mp ? this.mpUrl(mp[1], parseInt(mp[2], 10), audio) : ""
 
+        const doc = mp ? undefined : await this.serverListDoc(dataIds)
         const candidates = mp
             ? [{ name: "Vidstream-2", linkId: mpUrl }, { name: "HD-2", linkId: `${mpUrl}?s=bcdn` }, { name: "VidPlay", linkId: mpUrl.replace("https://megaplay.buzz/", "https://vidtube.site/") }, { name: "HD-1", linkId: `${mpUrl}?s=tcdn` }]
-            : this.collectServers(await this.serverListDoc(dataIds), audio === "dub" ? ["dub"] : ["sub", "hsub"])
-        if (candidates.length === 0) throw this.fail("server", audio === "dub" ? "no dub is available for this episode" : "no server available for this episode")
+            : this.collectServers(doc as DocSelectionFunction, audio === "dub" ? ["dub"] : ["sub", "hsub"])
+        if (candidates.length === 0) throw this.fail("server", audio === "dub" ? "no dub is available for this episode" : "no server available for this episode", undefined, doc && doc("[data-link-id]").length() > 0 ? "not_offered" : undefined)
         const c = candidates.filter((x) => x.name === server)[0]
-        if (!c) throw this.fail("server", `${server} is not offered for this episode`)
+        if (!c) throw this.fail("server", `${server} is not offered for this episode`, undefined, "not_offered")
 
         let resolved: EpisodeServer
         try {
             resolved = await this.resolveServer(c.linkId, c.name, audio)
         } catch (e) {
-            throw e === this.busy ? e : this.fail("server", String(e))
+            throw e === this.busy ? e : this.fail("server", String(e), undefined, /HTTP 5\d\d/.test(String(e)) ? "unavailable" : /has no stream$/.test(String(e)) ? "not_ready" : /offered the/.test(String(e)) ? "not_offered" : undefined)
         }
         const names = this.getSettings().episodeServers
         for (const e of candidates) {
@@ -559,12 +563,14 @@ class Provider implements AnimeProvider {
             const prev = this.readCache<Sources>(`anikoto:src:${e.linkId}`, this.serverCacheTtl)
             if (prev && prev.file === resolved.videoSources[0].url) throw `${c.name} serves the same stream as ${e.name}`
         }
-        if (!(await this.isPlayable(resolved))) {
+        const host = this.hostOf(resolved.videoSources[0].url)
+        const [plays] = await Promise.all([this.isPlayable(resolved), this.alignSubtitleHost(resolved)])
+        if (!plays) {
             $store.remove(`anikoto:src:${c.linkId}`)
             const hint = this.solverEnabled() ? "" : "; if sources are Cloudflare-protected, enable the custom solver in settings (a FlareSolverr-compatible solver)"
             throw this.fail("server", `${c.name} did not serve a playable stream${hint}`)
         }
-        await this.alignSubtitleHost(resolved)
+        if (this.hostOf(resolved.videoSources[0].url) !== host) await this.alignSubtitleHost(resolved)
         return resolved
     }
 
@@ -646,8 +652,8 @@ class Provider implements AnimeProvider {
                 { headers: this.ajaxHeaders() }
             )
             const slHtml = slRes.text()
-            if (this.isChallengeResponse(slRes, slHtml)) throw this.fail("server", "the site is showing an anti-bot challenge on this mirror — retry later or switch mirrors")
-            if (!slRes.ok) throw this.fail("server", `server list failed (status ${slRes.status})`)
+            if (this.isChallengeResponse(slRes, slHtml)) throw this.fail("server", "the site is showing an anti-bot challenge on this mirror — retry later or switch mirrors", undefined, "blocked")
+            if (!slRes.ok) throw this.fail("server", `server list failed (status ${slRes.status})`, undefined, this.httpCode(slRes.status))
             const sl = this.parseJson<{ status: number; result: string }>(slHtml)
             html = (sl && sl.result) || ""
             if (html && html.indexOf("data-link-id") !== -1) this.writeCache(cacheKey, html)
@@ -673,7 +679,7 @@ class Provider implements AnimeProvider {
     private async resolveServer(linkId: string, serverName: string, audio: string): Promise<EpisodeServer> {
         try {
             const got = await this.fetchSources(linkId)
-            if (!got || !got.file) throw this.srcStatus >= 500 ? `${serverName}: the player's source API failed with HTTP ${this.srcStatus} (down on the player's side; retry later)` : `${serverName} could not resolve the player URL (source may be encrypted or down)`
+            if (!got || !got.file) throw this.srcGone ? `${serverName}: this episode has no stream` : this.srcStatus >= 500 ? `${serverName}: the player's source API failed with HTTP ${this.srcStatus} (down on the player's side; retry later)` : `${serverName} could not resolve the player URL (source may be encrypted or down)`
             if (audio === "dub" && got.embedAudio === "sub") throw `${serverName} offered the subbed (Japanese) track for a dub request`
             if (audio !== "dub" && got.embedAudio === "dub") throw `${serverName} offered the dubbed track for a sub request`
             const subtitles = this.buildSubtitles(got.tracks)
@@ -928,13 +934,14 @@ class Provider implements AnimeProvider {
         const cachedSrc = this.readCache<Sources>(cacheKey, this.serverCacheTtl)
         if (cachedSrc) return cachedSrc
         this.srcStatus = 0
+        this.srcGone = false
 
         let embedUrl = linkId.indexOf("https://") === 0 ? linkId : undefined
         if (!embedUrl) {
             const psRes = await this.fetchRetry(`${this.baseUrl}/ajax/server?get=${encodeURIComponent(linkId)}`, {
                 headers: this.ajaxHeaders(),
             })
-            if (psRes.status === 429) throw this.fail("server", this.busy)
+            if (psRes.status === 429) throw this.fail("server", this.busy, undefined, "rate_limited")
             if (!psRes.ok) return undefined
             const ps = this.parseJson<{ status: number; result: { url: string } }>(psRes.text())
             embedUrl = ps && ps.result ? ps.result.url : undefined
@@ -960,6 +967,7 @@ class Provider implements AnimeProvider {
                 }
             }
         }
+        this.srcGone = !dataId && /<title>\s*Error\b/i.test(ehtml)
         if (!dataId || !/^[\w.-]{1,256}$/.test(dataId)) return undefined
 
         let data: SourcePayload | undefined
@@ -1014,7 +1022,7 @@ class Provider implements AnimeProvider {
         let hi = 0
         const probe = async (n: number): Promise<void> => {
             const hit = this.outOfTime() ? undefined : await this.mpHas(this.mpUrl(al, n, audio))
-            if (hit === undefined) throw this.fail("episodes", "MegaPlay did not answer the episode check - retry in a moment")
+            if (hit === undefined) throw this.fail("episodes", "MegaPlay did not answer the episode check - retry in a moment", undefined, "unavailable")
             if (hit) lo = n
             else hi = n
         }
@@ -1119,8 +1127,8 @@ class Provider implements AnimeProvider {
         return { base: m[1], audio: m[2] || "sub", epCount: parseInt(m[3] || "0", 10), part: parseInt(m[4] || "0", 10) }
     }
 
-    private reportError(scope: string, message: string, lvl?: "warn" | "info"): void {
-        const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-anikoto", scope: scope, msg: this.plain(message), lvl: lvl })
+    private reportError(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): void {
+        const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-anikoto", scope: scope, msg: this.plain(message), lvl: lvl, code, retryAfter })
         if (lvl) console.warn(line)
         else console.error(line)
     }
@@ -1137,8 +1145,12 @@ class Provider implements AnimeProvider {
             .replace(/^ +| +$/g, "")
     }
 
-    private fail(scope: string, message: string): string {
-        this.reportError(scope, message)
+    private httpCode(status: number): string | undefined {
+        return status === 429 ? "rate_limited" : status === 401 || status === 403 ? "blocked" : status >= 500 ? "unavailable" : undefined
+    }
+
+    private fail(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): string {
+        this.reportError(scope, message, lvl, code, retryAfter)
         return message
     }
 

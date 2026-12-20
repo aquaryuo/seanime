@@ -40,12 +40,12 @@ class Provider implements AnimeProvider {
                         body: JSON.stringify({ page: 1, query: q }),
                         timeout: this.timeout,
                     }).catch(() => null)
-                    if (res && res.status === 429) throw this.fail("search", this.busy)
+                    if (res && res.status === 429) throw this.fail("search", this.busy, undefined, "rate_limited")
                     if (!res || res.status >= 500) {
                         down = true
                         return
                     }
-                    if (!res.ok && res.status !== 400) throw this.fail("search", `kickassanime: search answered HTTP ${res.status} - ${res.status === 403 ? "the site refused the request" : "the site moved or changed its API"}`)
+                    if (!res.ok && res.status !== 400) throw this.fail("search", `kickassanime: search answered HTTP ${res.status} - ${res.status === 403 ? "the site refused the request" : "the site moved or changed its API"}`, undefined, this.httpCode(res.status) || "changed")
                     const body = this.json(res)
                     anyOk = true
                     cards = this.parseCards(body)
@@ -60,8 +60,8 @@ class Provider implements AnimeProvider {
         }
         await run(sq.primary)
         if (cands.length === 0 && !down) await run(sq.fallback)
-        if (!anyOk || (down && cands.length === 0)) throw this.fail("search", "kickassanime: search failed (site unreachable)")
-        if (!anyShape) throw this.fail("search", "kickassanime: search answer not recognized - the site changed its API")
+        if (!anyOk || (down && cands.length === 0)) throw this.fail("search", "kickassanime: search failed (site unreachable)", undefined, "unavailable")
+        if (!anyShape) throw this.fail("search", "kickassanime: search answer not recognized - the site changed its API", undefined, "changed")
         const picked = await this.byStartDate(this.pickBest(cands, opts.media, sq.season, sq.part), opts.media.startDate)
         const audio = opts.dub ? "dub" : "sub"
         const none = `kickassanime: no ${audio} for this title on kickassanime`
@@ -70,8 +70,8 @@ class Provider implements AnimeProvider {
             const lang = this.localeOf(card.locales, audio)
             if (lang) out.push({ ...r, id: `${card.sid}$${lang}$${audio}`, title: this.shownTitle(card.titles, opts.media) })
         }
-        if (out.length === 0 && picked.some((c) => c.card.locales.length > 0)) throw this.fail("search", none, "info")
-        if (audio === "dub" && out.length === 1 && !(await this.firstEpisodePlays(out[0].id))) throw this.fail("search", none, "info")
+        if (out.length === 0 && picked.some((c) => c.card.locales.length > 0)) throw this.fail("search", none, "info", "not_offered")
+        if (audio === "dub" && out.length === 1 && !(await this.firstEpisodePlays(out[0].id))) throw this.fail("search", none, "info", "not_offered")
         return out
     }
 
@@ -83,10 +83,10 @@ class Provider implements AnimeProvider {
         const cached = this.readCache<EpisodeDetails[]>(cacheKey, this.srcCacheTtl)
         if (cached && cached.length > 0) return cached
         const res = await this.guarded("episodes", this.episodesUrl(show, 1, lang))
-        if (res.status === 404) return []
-        if (!res.ok) throw this.fail("episodes", `kickassanime: episode list failed (status ${res.status})`)
+        if (res.status === 404) throw this.fail("episodes", "kickassanime: this show is no longer on the site - match it again", "info", "not_found")
+        if (!res.ok) throw this.fail("episodes", `kickassanime: episode list failed (status ${res.status})`, undefined, this.httpCode(res.status))
         const body = this.json(res)
-        if (!body || !Array.isArray(body.pages)) throw this.fail("episodes", "kickassanime: episode list not recognized - the site changed its API")
+        if (!body || !Array.isArray(body.pages)) throw this.fail("episodes", "kickassanime: episode list not recognized - the site changed its API", undefined, "changed")
         const known: { [key: number]: { slug: string; title: string } } = {}
         for (const e of Array.isArray(body.result) ? body.result : []) {
             const n = this.epNumber(e && e.episode_number)
@@ -117,7 +117,7 @@ class Provider implements AnimeProvider {
         const [show = "", num = "", slug = "", lang = "", a] = episode.id.split("$")
         const n = parseInt(num, 10)
         const audio = a === "dub" ? "dub" : "sub"
-        if (!/^[\w-]{1,160}$/.test(show) || !/^[\w-]{0,64}$/.test(slug) || !/^[a-z]{2}-[\w]{2,4}$/i.test(lang)) throw this.fail("server", "kickassanime: unrecognized episode id - refresh the episode list")
+        if (!/^[\w-]{1,160}$/.test(show) || !/^[\w-]{0,64}$/.test(slug) || !/^[a-z]{2}-[\w]{2,4}$/i.test(lang)) throw this.fail("server", "kickassanime: unrecognized episode id - refresh the episode list", undefined, "not_found")
         const cacheKey = `kickassanime:src:${show}:${n}:${lang}`
         let src: Source | undefined | null = this.readCache<Source>(cacheKey, this.srcCacheTtl)
         if (!src || !src.m3u8) {
@@ -129,10 +129,10 @@ class Provider implements AnimeProvider {
             }
             if (!detail) {
                 $store.remove(`kickassanime:eps:${show}$${lang}$${audio}`)
-                throw this.fail("server", gone)
+                throw this.fail("server", gone, undefined, "not_found")
             }
             const servers = this.streamable(detail.servers)
-            if (servers.length === 0) throw this.fail("server", `kickassanime: the site has no ${audio} stream for episode ${n}`, "info")
+            if (servers.length === 0) throw this.fail("server", `kickassanime: the site has no ${audio} stream for episode ${n}`, "info", detail.servers.length === 0 && audio === "sub" ? "not_ready" : "not_offered")
             const got = await this.playable(servers)
             if (typeof got === "string") throw this.fail("server", `kickassanime: no playable stream for episode ${n} - ${got}`)
             src = got
@@ -160,24 +160,31 @@ class Provider implements AnimeProvider {
     private async episodeDetail(show: string, n: number, slug: string): Promise<{ servers: any[] } | null> {
         const res = await this.guarded("server", `${this.baseUrl}/api/show/${show}/episode/ep-${n}-${slug}`)
         if (res.status === 404) return null
-        if (!res.ok) throw this.fail("server", `kickassanime: episode page failed (status ${res.status})`)
+        if (!res.ok) throw this.fail("server", `kickassanime: episode page failed (status ${res.status})`, undefined, this.httpCode(res.status))
         const body = this.json(res)
-        if (!body || !Array.isArray(body.servers)) throw this.fail("server", "kickassanime: episode page not recognized - the site changed its API")
+        if (!body || !Array.isArray(body.servers)) throw this.fail("server", "kickassanime: episode page not recognized - the site changed its API", undefined, "changed")
         return { servers: body.servers }
     }
 
     private async slugFor(show: string, n: number, lang: string): Promise<string> {
         const res = await this.guarded("server", this.episodesUrl(show, n, lang))
-        if (!res.ok) return ""
+        if (res.status === 404) return ""
+        if (!res.ok) throw this.fail("server", `kickassanime: episode list failed (status ${res.status})`, undefined, this.httpCode(res.status))
         const body = this.json(res)
-        for (const e of body && Array.isArray(body.result) ? body.result : []) {
+        if (!body || !Array.isArray(body.result)) throw this.fail("server", "kickassanime: episode list not recognized - the site changed its API", undefined, "changed")
+        for (const e of body.result) {
             if (e && this.epNumber(e.episode_number) === n && typeof e.slug === "string" && /^[\w-]{1,64}$/.test(e.slug)) return e.slug
         }
         return ""
     }
 
     private async firstEpisodePlays(id: string): Promise<boolean> {
-        const first = (await this.findEpisodes(id))[0]
+        const first = (
+            await this.findEpisodes(id).catch((e) => {
+                if (/no longer on the site/.test(String(e))) return [] as EpisodeDetails[]
+                throw e
+            })
+        )[0]
         if (!first) return false
         const parts = first.id.split("$")
         if (!parts[2]) return true
@@ -626,14 +633,18 @@ class Provider implements AnimeProvider {
         return map[base] || c.toUpperCase()
     }
 
-    private reportError(scope: string, message: string, lvl?: "warn" | "info"): void {
-        const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-kickassanime", scope: scope, msg: message.replace(/\s+/g, " ").replace(/[^\x20-\x7e]/g, "?").trim(), lvl: lvl })
+    private reportError(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): void {
+        const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-kickassanime", scope: scope, msg: message.replace(/\s+/g, " ").replace(/[^\x20-\x7e]/g, "?").trim(), lvl: lvl, code, retryAfter })
         if (lvl) console.warn(line)
         else console.error(line)
     }
 
-    private fail(scope: string, message: string, lvl?: "warn" | "info"): string {
-        this.reportError(scope, message, lvl)
+    private httpCode(status: number): string | undefined {
+        return status === 429 ? "rate_limited" : status === 401 || status === 403 ? "blocked" : status >= 500 ? "unavailable" : undefined
+    }
+
+    private fail(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): string {
+        this.reportError(scope, message, lvl, code, retryAfter)
         return message
     }
 
@@ -645,7 +656,7 @@ class Provider implements AnimeProvider {
             this.reportError(scope, `transport failure: ${e instanceof Error ? e.message : String(e)}`)
             throw "kickassanime: the site did not respond - retry in a moment"
         }
-        if (res.status === 429) throw this.fail(scope, this.busy)
+        if (res.status === 429) throw this.fail(scope, this.busy, undefined, "rate_limited")
         return res
     }
 

@@ -83,6 +83,8 @@ console.log("anikoto")
     })
     eq((await ep.findEpisodes("https://anikototv.to/watch/show-1$sub"))[0].url, "https://anikoto.cz/watch/show-1/ep-1", "episodes: an id whose mirror is down is served from the next mirror")
     await ep.findEpisodes("https://anikototv.to/watch/show-1$sub$ec10$pt2$al5")
+    const short = load("anikoto", { LoadDoc: epDoc, fetch: epPage })
+    eq((await short.findEpisodes("/watch/show-1$sub")).map((e) => [e.id, e.url]), (await load("anikoto", { LoadDoc: epDoc, fetch: epPage }).findEpisodes("https://anikototv.to/watch/show-1$sub")).map((e) => [e.id, e.url]), "episodes: a series id without a site address gives the same episodes as the older id with one")
     const ek = epKeys.filter((x) => x.indexOf("anikoto:eps2:") === 0)
     eq(ek.length === 2 && ek[0] !== ek[1], true, "episodes cache: a manual id and a windowed id for the same show do not share a cached list")
 
@@ -112,6 +114,21 @@ console.log("anikoto")
     eq(await site.findEpisodeServer({ id: "1,2$sub", number: 1, url: "" }, "HD-2").catch((e) => e), "HD-2 is not offered for this episode", "server: a server the site does not list for the episode fails without a request")
     site.fetchSources = () => Promise.reject("anikoto: too many requests right now - wait a minute and retry")
     eq(await site.findEpisodeServer({ id: "1,2$sub", number: 1, url: "" }, "Vidstream-2").catch((e) => e), "anikoto: too many requests right now - wait a minute and retry", "server: a rate limit is passed through as is")
+
+    const gone = []
+    const megaLog = load("anikoto", { console: { log() {}, info() {}, warn: (s) => gone.push(s), error: (s) => gone.push(s) }, LoadDoc: () => () => ({ length: () => 0, first: () => ({ attr: () => "" }), attr: () => "" }), fetch: () => r429(200, "<title>Error - MegaPlay</title>") })
+    const goneErr = await megaLog.findEpisodeServer({ id: "mp:99:1$sub", number: 1, url: "" }, "Vidstream-2").catch((e) => e)
+    eq([goneErr, JSON.parse(gone.slice(-1)[0].slice(9)).code], ["Vidstream-2: this episode has no stream", "not_ready"], "server: MegaPlay's own error page means it has no file yet, not a broken player")
+
+    const par = load("anikoto", { fetch: () => r429(200, "#EXTM3U\nseg-1.ts\n") })
+    const order = []
+    par.serverListDoc = async () => null
+    par.collectServers = () => [{ name: "HD-1", linkId: "L1" }]
+    par.fetchSources = async () => ({ origin: "https://c.cdn", file: "https://a.cdn/x/master.m3u8", embedAudio: "", tracks: [] })
+    par.isPlayable = async (s) => { order.push("play"); await null; await null; s.videoSources[0].url = "https://b.cdn/x/master.m3u8"; order.push("played"); return true }
+    par.alignSubtitleHost = async (s) => { order.push("align " + s.videoSources[0].url.split("/")[2]) }
+    await par.findEpisodeServer({ id: "1,2$sub", number: 1, url: "" }, "HD-1")
+    eq(order, ["play", "align a.cdn", "played", "align b.cdn"], "server: subtitles are checked alongside the stream, and again only when the stream moved to another host")
 
     const found = load("anikoto", {
         $scannerUtils: { normalizeTitle: () => null, buildSmartSearchTitles: () => ({ titles: ["Show A", "Show A Alt"] }) },
@@ -629,8 +646,8 @@ console.log("error channel")
         'SEHERRv1 {,"ext":"aq-anizone","scope":"server","msg":"c"}', 'warn SEHERRv1 {,"ext":"aq-anizone","scope":"server","msg":"d","lvl":"info"}',
         'SEHERRv1 {,"ext":"aq-kickassanime","scope":"server","msg":"c"}', 'warn SEHERRv1 {,"ext":"aq-kickassanime","scope":"server","msg":"d","lvl":"info"}',
     ], "lvl: an error goes to console.error with no lvl field; a notice carries its level and goes to console.warn, so hosts that treat console.error as failure don't")
-    const sites = (name) => { const src = fs.readFileSync(`${ROOT}/extensions/${name}/provider.ts`, "utf8"); return [(src.match(/, "warn"\)/g) || []).length, (src.match(/, "info"\)/g) || []).length] }
-    eq(["anikoto", "anizone", "kickassanime", "mkissa"].map(sites), [[6, 1], [0, 1], [0, 3], [1, 1]], "lvl: only the listed recovered and expected reports are relabelled")
+    const sites = (name) => { const src = fs.readFileSync(`${ROOT}/extensions/${name}/provider.ts`, "utf8"); return [(src.match(/, "warn"\)/g) || []).length, (src.match(/, "info"(?:, "\w+")?\)/g) || []).length] }
+    eq(["anikoto", "anizone", "kickassanime", "mkissa"].map(sites), [[6, 1], [0, 1], [0, 3], [1, 2]], "lvl: only the listed recovered and expected reports are relabelled")
 }
 
 console.log("kickassanime")
@@ -984,7 +1001,9 @@ console.log("shared helpers")
         [["anikoto", "anizone", "kickassanime"], ["simNorm", "lev"]],
         [["anikoto", "anizone", "mkissa"], ["isNonDialogue"]],
         [["anikoto", "anizone", "kickassanime", "mkissa"], ["cfg"]],
-        [["anizone", "kickassanime", "mkissa"], ["fail", "readCache"]],
+        [["anizone", "kickassanime", "mkissa"], ["readCache"]],
+        [["kickassanime", "mkissa"], ["fail"]],
+        [["anikoto", "kickassanime", "mkissa"], ["httpCode"]],
         [["anizone", "mkissa"], ["net"]],
         [["anizone", "kickassanime"], ["searchQueries", "firstWords", "norm", "matchTargets", "scoreTitles", "cardYear", "yearPenalty", "disambiguate", "byPart", "cardMax", "yearOf", "partOf", "bestTitle", "toInt", "displayName", "langName"]],
     ]
@@ -994,6 +1013,47 @@ console.log("shared helpers")
         if (bodies.includes(null) || new Set(bodies).size !== 1) drift.push(`${method} (${names.join(", ")})`)
     }
     eq(drift, [], "shared helpers: methods copied between payloads stay identical")
+}
+
+console.log("error codes")
+{
+    const CODES = ["not_found", "not_offered", "not_ready", "rate_limited", "blocked", "changed", "unavailable"]
+    const bad = []
+    for (const name of ["anikoto", "kickassanime", "mkissa"]) {
+        const src = fs.readFileSync(`${ROOT}/extensions/${name}/provider.ts`, "utf8")
+        const used = [...src.matchAll(/(?:undefined|"info"|"warn"), [^\n]*?"([a-z]+_[a-z]+|blocked|changed|unavailable)"/g)].map((m) => m[1])
+        if (used.length === 0) bad.push(name + ": none")
+        for (const c of used) if (!CODES.includes(c)) bad.push(`${name}: ${c}`)
+        const lines = []
+        const p = load(name, { console: { log() {}, info() {}, warn: (s) => lines.push(s), error: (s) => lines.push(s) } })
+        const thrown = p.fail("server", "It\u2019s late", "info", "not_ready", 60)
+        p.fail("server", "plain")
+        const [a, b] = lines.map((l) => JSON.parse(l.slice(9)))
+        if (typeof thrown !== "string" || a.code !== "not_ready" || a.retryAfter !== 60 || "code" in b || "retryAfter" in b) bad.push(name + ": log line")
+    }
+    eq(bad, [], "codes: every coded extension throws plain text and puts only agreed codes in its log line")
+
+    const run = async (name, over, call) => {
+        const lines = []
+        const p = load(name, { ...over, console: { log() {}, info() {}, warn: (s) => lines.push(s), error: (s) => lines.push(s) } })
+        const e = await call(p).then(() => "no error", (x) => String(x))
+        const hit = lines.map((l) => JSON.parse(l.slice(9))).filter((l) => l.msg === e.replace(/[\u2013\u2014]/g, "-").replace(/\u2019/g, "'")).pop()
+        return hit ? hit.code || "none" : "unlogged"
+    }
+    const rep = (status, body) => () => Promise.resolve({ ok: status < 400, status, url: "", headers: {}, cookies: {}, text: () => (typeof body === "string" ? body : JSON.stringify(body)), json: () => JSON.parse(typeof body === "string" ? body : JSON.stringify(body)) })
+
+    const kaaEp = { id: "show-1$150$$ja-JP$sub", number: 150, url: "" }
+    const kaa = (status, body) => run("kickassanime", { fetch: rep(status, body) }, (p) => p.findEpisodeServer(kaaEp, "Auto"))
+    eq([await kaa(503, ""), await kaa(403, ""), await kaa(200, "<html>"), await kaa(404, ""), await kaa(200, { result: [] })], ["unavailable", "blocked", "changed", "not_found", "not_found"], "codes: KickAssAnime calls an episode gone only when the site says so, not while it is down")
+    const kd = load("kickassanime", { fetch: rep(404, "") })
+    eq([await kd.firstEpisodePlays("show-1$en-US$dub"), await load("kickassanime", { fetch: rep(503, "") }).firstEpisodePlays("show-1$en-US$dub").catch(() => "threw")], [false, "threw"], "codes: a dub list that 404s means no dub, not a dead show; an outage still fails")
+    const mk = (status, body) => run("mkissa", { fetch: rep(status, body) }, (p) => p.findEpisodes("abcDEF123$sub"))
+    eq([await mk(502, { message: "Bad gateway" }), await mk(403, { error: "forbidden" }), await mk(200, { data: { show: null } })], ["unavailable", "blocked", "not_found"], "codes: MKissa calls a show gone only on a real empty answer")
+    const mkSrc = (sourceUrls) => run("mkissa", {}, (p) => ((p.gql = async () => ({ episode: { sourceUrls } })), p.findEpisodeServer({ id: "abcDEF123$sub$1", number: 1, url: "" }, "Auto")))
+    eq([await mkSrc([]), await mkSrc([{ sourceName: "Ak", sourceUrl: "https://x.example/e" }])], ["not_ready", "not_offered"], "codes: an MKissa episode without players yet is not ready")
+    const site404 = "<footer></footer>"
+    const ani = (status, html) => run("anikoto", { LoadDoc: () => (sel) => ({ length: () => (sel === "footer" && html === site404 ? 1 : 0), first: () => ({ attr: () => "" }) }), fetch: rep(status, html) }, (p) => p.findEpisodes("/watch/show-1$sub"))
+    eq([await ani(404, site404), await ani(404, "nginx"), await ani(200, "domain for sale"), await ani(200, site404)], ["not_found", "none", "none", "changed"], "codes: anikoto judges a show only by the site's own page, never by a parked mirror")
 }
 
 console.log("configuration")
