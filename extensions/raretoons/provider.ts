@@ -50,19 +50,20 @@ class Provider implements AnimeProvider {
             .filter((l) => l.audio === audio && l.ep <= max && !seen[l.ep] && (seen[l.ep] = true))
             .map((l) => ({ id: `${post}$${audio}$${l.ep}`, number: l.ep, url: page.link, title: page.names[l.ep] || undefined }))
             .sort((a, b) => a.number - b.number)
-        if (out.length === 0) throw this.fail("episodes", `Rare Toons has no ${audio} episodes on Pixeldrain for this title`, "info")
+        if (out.length === 0) throw this.fail("episodes", `Rare Toons has no ${audio} episodes on Pixeldrain for this title`, "info", "not_offered")
         return out
     }
 
     async findEpisodeServer(episode: EpisodeDetails, server: string): Promise<EpisodeServer> {
-        if (server !== "Pixeldrain") throw this.fail("server", `${server} is not offered for this episode`, "info")
+        if (server !== "Pixeldrain") throw this.fail("server", `${server} is not offered for this episode`, "info", "not_offered")
         const [post, audio, num] = episode.id.split("$")
         const page = await this.page(parseInt(post, 10))
         const links = page.links.filter((l) => l.audio === audio && l.ep === parseInt(num, 10)).slice(0, 8)
-        if (links.length === 0) throw this.fail("server", "Rare Toons no longer lists this episode - refresh the episode list", "info")
+        if (links.length === 0) throw this.fail("server", "Rare Toons no longer lists this episode - refresh the episode list", "info", "not_found")
         const states = await Promise.all(links.map((l) => this.check(l.file)))
         const live = links.filter((_l, i) => states[i] === "")
-        if (live.length === 0) throw this.fail("server", states[0], /was removed/.test(states[0]) ? "info" : undefined)
+        const why = states.filter((x) => !/was removed/.test(x))[0] || states[0]
+        if (live.length === 0) throw this.fail("server", why, /was removed/.test(why) ? "info" : undefined, /was removed/.test(why) ? "not_offered" : /limiting requests/.test(why) ? "rate_limited" : /limiting this file/.test(why) ? "not_ready" : undefined, /limiting this file/.test(why) ? 3600 : undefined)
         return { server, headers: {}, videoSources: live.map((l) => ({ url: `${this.drain}/api/file/${l.file}`, type: "mp4", quality: l.quality, subtitles: [] })) }
     }
 
@@ -153,7 +154,7 @@ class Provider implements AnimeProvider {
         const cached = this.readCache<Post[]>(key, this.ttl)
         if (cached) return cached
         const j = await this.api("search", `posts?search=${encodeURIComponent(q)}&per_page=100&_fields=id,title,link`)
-        if (!Array.isArray(j)) throw this.fail("search", this.shape)
+        if (!Array.isArray(j)) throw this.fail("search", this.shape, undefined, "changed")
         const out = j.filter((p: any) => p && typeof p.id === "number" && p.title && typeof p.title.rendered === "string").map((p: any) => ({ id: p.id, title: this.text(p.title.rendered), link: String(p.link || this.base) }))
         this.writeCache(key, out)
         return out
@@ -164,7 +165,7 @@ class Provider implements AnimeProvider {
         const cached = this.readCache<Page>(key, this.ttl)
         if (cached) return cached
         const j = await this.api("episodes", `posts/${id}?_fields=id,title,link,content`)
-        if (!j || !j.title || !j.content || typeof j.content.rendered !== "string") throw this.fail("episodes", this.shape)
+        if (!j || !j.title || !j.content || typeof j.content.rendered !== "string") throw this.fail("episodes", this.shape, undefined, "changed")
         const title = this.text(String(j.title.rendered))
         const out = this.parsePage(title, String(j.link || this.base), j.content.rendered)
         this.writeCache(key, out)
@@ -233,14 +234,14 @@ class Provider implements AnimeProvider {
         } catch (e) {
             throw this.fail(scope, `Rare Toons ${this.net(e)}`)
         }
-        if (res.status === 404) throw this.fail(scope, "Rare Toons no longer has this page - search again")
-        if (res.status === 403) throw this.fail(scope, "Rare Toons refused the request (HTTP 403)")
-        if (res.status === 429 || res.status === 503) throw this.fail(scope, `Rare Toons is busy (HTTP ${res.status}) - retry in a minute`)
-        if (!res.ok) throw this.fail(scope, `Rare Toons answered HTTP ${res.status}`)
+        if (res.status === 404) throw this.fail(scope, "Rare Toons no longer has this page - search again", undefined, "not_found")
+        if (res.status === 403) throw this.fail(scope, "Rare Toons refused the request (HTTP 403)", undefined, "blocked")
+        if (res.status === 429 || res.status === 503) throw this.fail(scope, `Rare Toons is busy (HTTP ${res.status}) - retry in a minute`, undefined, this.httpCode(res.status))
+        if (!res.ok) throw this.fail(scope, `Rare Toons answered HTTP ${res.status}`, undefined, this.httpCode(res.status))
         try {
             return JSON.parse(res.text())
         } catch (_e) {
-            throw this.fail(scope, this.shape)
+            throw this.fail(scope, this.shape, undefined, "changed")
         }
     }
 
@@ -270,9 +271,9 @@ class Provider implements AnimeProvider {
         return `could not be reached (${m.slice(0, 120)})`
     }
 
-    private reportError(scope: string, message: string, lvl?: "warn" | "info"): void {
+    private reportError(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): void {
         try {
-            const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-raretoons", scope: scope, msg: this.plain(message), lvl: lvl })
+            const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-raretoons", scope: scope, msg: this.plain(message), lvl: lvl, code, retryAfter })
             if (lvl) console.warn(line)
             else console.error(line)
         } catch (_e) {}
@@ -290,8 +291,12 @@ class Provider implements AnimeProvider {
             .replace(/^ +| +$/g, "")
     }
 
-    private fail(scope: string, message: string, lvl?: "warn" | "info"): string {
-        this.reportError(scope, message, lvl)
+    private httpCode(status: number): string | undefined {
+        return status === 429 ? "rate_limited" : status === 401 || status === 403 ? "blocked" : status >= 500 ? "unavailable" : undefined
+    }
+
+    private fail(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): string {
+        this.reportError(scope, message, lvl, code, retryAfter)
         return message
     }
 

@@ -5,7 +5,7 @@ type Mirror = { url: string; headers: { [key: string]: string } }
 type Group = { mirrors: Mirror[]; subs: Sub[] }
 type Kinds = { [track: string]: Group }
 type Listing = { slug: string; dub: number; episodes: { number: number; title: string }[] }
-type Data = { redirect: string; gone: boolean; page: any; chunk(v: any): any }
+type Data = { redirect: string; gone: boolean; failed: number; page: any; chunk(v: any): any }
 
 class Provider implements AnimeProvider {
     private base = this.cfg("baseUrl", "https://miruro.cx").replace(/\/+$/, "")
@@ -49,9 +49,9 @@ class Provider implements AnimeProvider {
     private async items(q: string): Promise<any[]> {
         if (!q) return []
         const d = await this.data("search", `/search/__data.json?q=${encodeURIComponent(Array.from(q).slice(0, 200).join(""))}`)
-        if (d.page && d.page.error) throw this.fail("search", `Miruro's search failed (${String(d.page.error.message || d.page.error).slice(0, 80)}) - retry in a minute`)
+        if (d.page && d.page.error) throw this.fail("search", `Miruro's search failed (${String(d.page.error.message || d.page.error).slice(0, 80)}) - retry in a minute`, undefined, "unavailable")
         const items = d.page ? d.chunk(d.page.items) : undefined
-        if (!Array.isArray(items)) throw this.fail("search", this.shape)
+        if (!Array.isArray(items)) throw this.fail("search", this.shape, undefined, "changed")
         return items.filter((it) => it && typeof it.id === "string")
     }
 
@@ -69,7 +69,7 @@ class Provider implements AnimeProvider {
         const out = l.episodes
             .filter((e) => e.number <= max)
             .map((e) => ({ id: `${mid}$${l.slug}$${e.number}$${audio}`, number: e.number, url: `${this.base}/watch/${mid}/${l.slug}?ep=${e.number}`, title: e.title || undefined }))
-        if (out.length === 0) throw this.fail("episodes", `Miruro lists no ${audio} episodes for this title`, "info")
+        if (out.length === 0) throw this.fail("episodes", `Miruro lists no ${audio} episodes for this title`, "info", l.episodes.length ? "not_offered" : "not_ready")
         return out
     }
 
@@ -77,17 +77,17 @@ class Provider implements AnimeProvider {
         const [mid, slug, num, audio] = episode.id.split("$")
         const track = this.tracks[server]
         const notOffered = `${server} is not offered for this episode`
-        if (!track || (track === "dub") !== (audio === "dub")) throw this.fail("server", notOffered, "info")
+        if (!track || (track === "dub") !== (audio === "dub")) throw this.fail("server", notOffered, "info", "not_offered")
         const ep = parseInt(num, 10)
         const kinds = this.readCache<Kinds>(`miruro:src:${mid}:${ep}`, this.ttl) || (await this.watch(mid, slug, ep)).kinds
-        const groups = [kinds[track], track === "dub" ? kinds.bee : undefined].filter((g) => !!g) as Group[]
-        if (groups.length === 0) throw this.fail("server", notOffered, "info")
+        const groups = [kinds[track], track === "dub" ? kinds.bee : track === "ssub" ? kinds.beessub : undefined].filter((g) => !!g) as Group[]
+        if (groups.length === 0) throw this.fail("server", notOffered, "info", "not_offered")
         const bad = (m: Mirror) => this.readCache<number>(`miruro:bad:${this.host(m.url)}`, 600000) === 1
         const japanese = /#EXT-X-MEDIA:(?=[^\n]*TYPE=AUDIO)(?=[^\n]*(LANGUAGE="(ja|jp|jpn|jap)\b|NAME="[^"\n]*japanese))/i
-        const start = Date.now()
         let late = false
         let keep: [Mirror, Group] | undefined
         for (const g of groups) {
+            const start = Date.now()
             for (const m of g.mirrors.filter((m) => !bad(m)).concat(g.mirrors.filter(bad))) {
                 if (Date.now() - start > 6000) {
                     late = true
@@ -128,23 +128,24 @@ class Provider implements AnimeProvider {
         if (d.redirect) {
             const m = d.redirect.match(/^\/watch\/([^/?#]+)\/([^/?#]+)/)
             const to = parseInt((d.redirect.match(/[?&]ep=(\d+)/) || ["", String(ep)])[1], 10)
-            if (!m || m[1] !== id) throw this.fail("watch", "Miruro no longer lists this title - search again")
-            if (to !== ep) throw this.fail("watch", `Miruro has no episode ${ep} for this title`, "info")
-            if (m[2] === s) throw this.fail("watch", this.shape)
+            if (!m || m[1] !== id) throw this.fail("watch", "Miruro no longer lists this title - search again", undefined, "not_found")
+            if (to !== ep) throw this.fail("watch", `Miruro has no episode ${ep} for this title`, "info", "not_found")
+            if (m[2] === s) throw this.fail("watch", this.shape, undefined, "changed")
             s = m[2]
             d = await this.data("watch", `/watch/${id}/${s}/__data.json?ep=${ep}`)
         }
-        if (d.gone) throw this.fail("watch", "Miruro no longer lists this title - search again")
-        if (d.redirect || !d.page || !d.page.media) throw this.fail("watch", this.shape)
+        if (d.gone) throw this.fail("watch", "Miruro no longer lists this title - search again", undefined, "not_found")
+        if (d.redirect || !d.page || !d.page.media) throw this.fail("watch", this.shape, undefined, "changed")
         $store.set(`miruro:slug:${id}`, s)
         const src = d.chunk(d.page.sourcesData)
         const eps = d.chunk(d.page.episodesData)
         const tracks = src && Array.isArray(src.tracks) ? src.tracks : undefined
-        if (!eps || !Array.isArray(eps.episodes) || (!tracks && eps.episodes.length > 0)) throw this.fail("watch", "Miruro did not send this episode's sources - retry in a minute (if it keeps happening, the extension needs an update)")
+        if (!eps || !Array.isArray(eps.episodes) || (!tracks && src !== null && eps.episodes.length > 0)) throw this.fail("watch", "Miruro did not send this episode's sources - retry in a minute (if it keeps happening, the extension needs an update)")
+        if (src === null && eps.episodes.length > 0) throw this.fail("watch", "Miruro has not added sources yet, so this episode has no stream", "info", "not_ready")
         const kinds: Kinds = {}
         for (const t of (tracks || []) as any[]) {
             for (const p of (t && Array.isArray(t.providers) ? t.providers : []) as any[]) {
-                const key = p && p.provider === "sun" ? t.track : p && p.provider === "bee" && t.track === "dub" ? "bee" : ""
+                const key = p && p.provider === "sun" ? t.track : p && p.provider === "bee" && t.track === "dub" ? "bee" : p && p.provider === "bee" && t.track === "ssub" ? "beessub" : ""
                 if (!key) continue
                 const mirrors: Mirror[] = []
                 for (const sv of Array.isArray(p.servers) ? p.servers : []) {
@@ -176,12 +177,15 @@ class Provider implements AnimeProvider {
         } catch (e) {
             throw this.fail(scope, `Miruro ${this.net(e)}`)
         }
-        if (!res.ok) throw this.fail(scope, res.status === 403 || res.status === 429 || res.status === 503 ? `Miruro refused the request (HTTP ${res.status}) - retry in a minute` : `Miruro answered HTTP ${res.status}`)
+        if (!res.ok) throw this.fail(scope, res.status === 403 || res.status === 429 || res.status === 503 ? `Miruro refused the request (HTTP ${res.status}) - retry in a minute` : `Miruro answered HTTP ${res.status}`, undefined, this.httpCode(res.status))
+        let d: Data
         try {
-            return this.parse(res.text())
+            d = this.parse(res.text())
         } catch (_e) {
-            throw this.fail(scope, this.shape)
+            throw this.fail(scope, this.shape, undefined, "changed")
         }
+        if (d.failed) throw this.fail(scope, `Miruro's page failed (${d.failed}) - retry in a minute`, undefined, this.httpCode(d.failed))
+        return d
     }
 
     private parse(body: string): Data {
@@ -196,9 +200,11 @@ class Provider implements AnimeProvider {
             else if (j.type === "chunk") chunks[j.id] = j.data
         }
         const last = nodes.filter((n) => n && n.type === "data").pop()
+        const bad = nodes.filter((n) => n && n.type === "error")[0]
         return {
             redirect,
-            gone: nodes.some((n) => n && n.type === "error"),
+            gone: !!bad && bad.status === 404,
+            failed: bad && bad.status !== 404 ? bad.status || 500 : 0,
             page: last ? this.unflatten(last.data) : undefined,
             chunk: (v: any) => (v && v.__chunk !== undefined ? (chunks[v.__chunk] ? this.unflatten(chunks[v.__chunk]) : undefined) : v),
         }
@@ -301,9 +307,9 @@ class Provider implements AnimeProvider {
         return `could not be reached (${m.slice(0, 120)})`
     }
 
-    private reportError(scope: string, message: string, lvl?: "warn" | "info"): void {
+    private reportError(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): void {
         try {
-            const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-miruro", scope: scope, msg: this.plain(message), lvl: lvl })
+            const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-miruro", scope: scope, msg: this.plain(message), lvl: lvl, code, retryAfter })
             if (lvl) console.warn(line)
             else console.error(line)
         } catch (_e) {}
@@ -321,8 +327,12 @@ class Provider implements AnimeProvider {
             .replace(/^ +| +$/g, "")
     }
 
-    private fail(scope: string, message: string, lvl?: "warn" | "info"): string {
-        this.reportError(scope, message, lvl)
+    private httpCode(status: number): string | undefined {
+        return status === 429 ? "rate_limited" : status === 401 || status === 403 ? "blocked" : status >= 500 ? "unavailable" : undefined
+    }
+
+    private fail(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): string {
+        this.reportError(scope, message, lvl, code, retryAfter)
         return message
     }
 

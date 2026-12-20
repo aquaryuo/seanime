@@ -58,7 +58,7 @@ class Provider implements AnimeProvider {
             rows = await this.collect([`${p[2]}#${p[1]}`], p[3])
         } else if (p[0] === "b" && (p.length === 4 || p.length === 5) && /^[A-Za-z0-9]{11}$/.test(p[1])) {
             const sec = (await this.box(p[1], "episodes")).filter((s) => s.links.some((l) => l.id === p[2]))[0]
-            if (!sec) throw this.fail("episodes", "hentaicity: the site's series list no longer has this show - match it again", "info")
+            if (!sec) throw this.fail("episodes", "hentaicity: the site's series list no longer has this show - match it again", "info", "not_found")
             const ids = sec.links.map((l) => l.id)
             const keys = (await this.find(p[3], "episodes")).filter((it) => ids.indexOf(it.id) !== -1).map((it) => it.key)
             rows = sec.links.map((l) => ({ id: l.id, ep: l.ep, num: 0 })).concat((await this.collect(keys, p[3])).filter((it) => ids.indexOf(it.id) === -1))
@@ -88,7 +88,7 @@ class Provider implements AnimeProvider {
 
     async findEpisodeServer(episode: EpisodeDetails, _server: string): Promise<EpisodeServer> {
         const ids = (episode.id || "").split(",").filter((x) => /^[A-Za-z0-9]{11}$/.test(x)).slice(0, 3)
-        if (!ids.length) throw this.fail("server", "hentaicity: unrecognized episode id - refresh the episode list")
+        if (!ids.length) throw this.fail("server", "hentaicity: unrecognized episode id - refresh the episode list", undefined, "not_found")
         let best: { hls: string; dir: string; num: string; names: string[] } | null = null
         let first: Got | null = null
         for (const id of ids) {
@@ -96,12 +96,12 @@ class Provider implements AnimeProvider {
             const m = r.ok ? /<source\s[^>]*src="(https:\/\/hls\.hentaicity\.com\/_hls\/flv\/(\d+)\/(\d+)\/,([\w,]+),\.mp4\.urlset\/master\.m3u8\?[^"]+)"/.exec(r.body) : null
             const s = m ? { hls: this.decode(m[1]), dir: m[2], num: m[3], names: m[4].split(",").filter((n) => !!n) } : null
             if (s && (!best || s.names.length > best.names.length)) best = s
-            if (!s && (!first || r.status === 0)) first = r
+            if (!s && (!first || first.status === 404 || r.status === 0)) first = r
             if (r.status === 0) break
         }
         if (!best) {
             const r = first as Got
-            if (r.status === 404) throw this.fail("server", `hentaicity: episode ${episode.number} is no longer on the site - refresh the episode list`, "info")
+            if (r.status === 404) throw this.fail("server", `hentaicity: episode ${episode.number} is no longer on the site - refresh the episode list`, "info", "not_found")
             throw this.bad(r, "server", `episode ${episode.number}`, "video page")
         }
         const b = best
@@ -400,7 +400,7 @@ class Provider implements AnimeProvider {
         const r = await this.get(`${this.base}/video/x-${id}.html`, this.src)
         if (r.status === 404) {
             if (scope === "search") return []
-            throw this.fail(scope, "hentaicity: this show's page is gone from the site - match it again", "info")
+            throw this.fail(scope, "hentaicity: this show's page is gone from the site - match it again", "info", "not_found")
         }
         if (!r.ok) throw this.bad(r, scope, scope === "search" ? "search" : "the episode list", "video page")
         const secs = this.sections(r.body, id)
@@ -445,8 +445,8 @@ class Provider implements AnimeProvider {
     }
 
     private bad(r: Got, scope: string, what: string, page: string): string {
-        if (r.status === 200) return this.fail(scope, `hentaicity: the site changed its ${page} - this extension needs an update`)
-        return this.fail(scope, `hentaicity: ${what} failed - the site ${r.why}`)
+        if (r.status === 200) return this.fail(scope, `hentaicity: the site changed its ${page} - this extension needs an update`, undefined, "changed")
+        return this.fail(scope, `hentaicity: ${what} failed - the site ${r.why}`, undefined, /\(Service Unavailable\)$/.test(r.why) ? "unavailable" : this.httpCode(r.status))
     }
 
     private net(e: unknown): string {
@@ -457,9 +457,9 @@ class Provider implements AnimeProvider {
         return `could not be reached (${m.slice(0, 120)})`
     }
 
-    private reportError(scope: string, message: string, lvl?: "warn" | "info"): void {
+    private reportError(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): void {
         try {
-            const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-hentaicity", scope: scope, msg: this.plain(message), lvl: lvl })
+            const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-hentaicity", scope: scope, msg: this.plain(message), lvl: lvl, code, retryAfter })
             if (lvl) console.warn(line)
             else console.error(line)
         } catch (_e) {}
@@ -476,8 +476,12 @@ class Provider implements AnimeProvider {
             .trim()
     }
 
-    private fail(scope: string, message: string, lvl?: "warn" | "info"): string {
-        this.reportError(scope, message, lvl)
+    private httpCode(status: number): string | undefined {
+        return status === 429 ? "rate_limited" : status === 401 || status === 403 ? "blocked" : status >= 500 ? "unavailable" : undefined
+    }
+
+    private fail(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): string {
+        this.reportError(scope, message, lvl, code, retryAfter)
         return message
     }
 

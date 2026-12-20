@@ -48,7 +48,7 @@ class Provider implements AnimeProvider {
         const tag = parts.filter((x) => /^s\d+$/.test(x))[0]
         const want = tag ? parseInt(tag.slice(1), 10) : 0
         const tagged = want ? all.filter((x) => x.season === want) : []
-        if (want >= 2 && tagged.length === 0) throw this.fail("episodes", "Haifa CDN: this match was saved by an older version of the extension - match the series again")
+        if (want >= 2 && tagged.length === 0) throw this.fail("episodes", "Haifa CDN: this match was saved by an older version of the extension - match the series again", undefined, "not_found")
         const main = tagged.length ? tagged : all.filter((x) => x.season > 0)
         const groups = (main.length ? main : all).slice().sort((a, b) => (b.episodes || []).length - (a.episodes || []).length)
         const taken: { [n: number]: boolean } = {}
@@ -79,7 +79,7 @@ class Provider implements AnimeProvider {
             }>("/request", { anilist_id: media.id, note: (code ? code + " " : "") + "Requested from Seanime" })
             const r = res.request || {}
             const aa = res.auto_approve
-            if ((aa && aa.approved) || r.already_in_library) $store.remove("haifacdn:library")
+            if (r.already_in_library) $store.remove("haifacdn:library")
             const name = r.title || media.englishTitle || media.romajiTitle || `AniList ${media.id}`
             if (r.already_in_library) this.notice("search", `Haifa CDN: the library has ${name}, but it could not be matched`, "warn")
             else if (aa && aa.approved) this.notice("search", `Haifa CDN: ${name} isn't in the library yet - requested it and it was approved; ${aa.episodes_queued || 0} episodes are downloading`, "info")
@@ -114,9 +114,9 @@ class Provider implements AnimeProvider {
     async findEpisodeServer(episode: EpisodeDetails, _server: string): Promise<EpisodeServer> {
         const [eid, audio] = episode.id.split("$")
         const e = await this.api<{ stream?: string; audio?: Track[]; subtitles?: Track[]; chapters?: { start: number; end: number; kind: string }[] }>(`/episodes/${encodeURIComponent(eid)}`)
-        if (!e.stream) throw this.fail("server", "Haifa CDN: this episode has no stream")
+        if (!e.stream) throw this.fail("server", "Haifa CDN: this episode has no stream", undefined, "not_ready")
         if (audio === "dub" && !(e.audio || []).some((a) => this.english(a.language || a.label || ""))) {
-            throw this.fail("server", "Haifa CDN: this episode has no English audio")
+            throw this.fail("server", "Haifa CDN: this episode has no English audio", undefined, "not_offered")
         }
         const tracks = (e.subtitles || []).filter((t) => !!t.url)
         const eng = (t: Track) => this.english(t.language || "")
@@ -161,7 +161,7 @@ class Provider implements AnimeProvider {
 
     private async api<T>(path: string, body?: object): Promise<T> {
         const key = this.pref("apiKey")
-        if (!key) throw this.fail("auth", "Haifa CDN: add your API key in the extension settings")
+        if (!key) throw this.fail("auth", "Haifa CDN: add your API key in the extension settings", undefined, "blocked")
         const headers: { [k: string]: string } = { Authorization: `Bearer ${key}`, Accept: "application/json" }
         if (body) headers["Content-Type"] = "application/json"
         let res: FetchResponse
@@ -175,9 +175,9 @@ class Provider implements AnimeProvider {
         try {
             code = res.json<{ error?: string }>().error || ""
         } catch (_e) {}
-        if (res.status === 401 || res.status === 403) throw this.fail("auth", `Haifa CDN: the API key was refused (${code || res.status}) - check it in the extension settings`)
-        if (res.status === 404) throw this.fail("api", "Haifa CDN: not found in the library")
-        throw this.fail("api", `Haifa CDN: the library answered HTTP ${res.status}`)
+        if (res.status === 401 || res.status === 403) throw this.fail("auth", `Haifa CDN: the API key was refused (${code || res.status}) - check it in the extension settings`, undefined, "blocked")
+        if (res.status === 404) throw this.fail("api", "Haifa CDN: not found in the library", undefined, "not_found")
+        throw this.fail("api", `Haifa CDN: the library answered HTTP ${res.status}`, undefined, this.httpCode(res.status))
     }
 
     private pref(name: string): string {
@@ -198,9 +198,13 @@ class Provider implements AnimeProvider {
         } catch (_e) {}
     }
 
-    private fail(scope: string, message: string): string {
+    private httpCode(status: number): string | undefined {
+        return status === 429 ? "rate_limited" : status === 401 || status === 403 ? "blocked" : status >= 500 ? "unavailable" : undefined
+    }
+
+    private fail(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): string {
         try {
-            console.error("SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-haifacdn", scope: scope, msg: message }))
+            console.error("SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-haifacdn", scope: scope, msg: message, lvl: lvl, code, retryAfter }))
         } catch (_e) {}
         return message
     }

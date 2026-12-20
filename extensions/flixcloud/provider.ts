@@ -48,13 +48,13 @@ class Provider implements AnimeProvider {
 
     async findEpisodeServer(episode: EpisodeDetails, server: string): Promise<EpisodeServer> {
         const [al, n, audio] = episode.id.split("$")
-        if (server !== "HD-2") throw this.fail("server", `${server} is not offered for this episode`)
-        if (audio === "dub" && !this.dub) throw this.fail("server", "dub is turned off in this extension's settings")
+        if (server !== "HD-2") throw this.fail("server", `${server} is not offered for this episode`, undefined, "not_offered")
+        if (audio === "dub" && !this.dub) throw this.fail("server", "dub is turned off in this extension's settings", undefined, "not_offered")
         const aid = (await this.entries(al, n))
             .filter((s) => s && s.dataType === audio && !s.hardsub)
             .map((s) => (String(s.dataLink || "").match(/\/e\/([A-Za-z0-9]+)/) || ["", ""])[1])
             .filter(Boolean)[0]
-        if (!aid) throw this.fail("server", `${server} is not offered for this episode`)
+        if (!aid) throw this.fail("server", `${server} is not offered for this episode`, undefined, "not_offered")
         const v = await this.video(aid)
         try {
             await this.probe(v.url)
@@ -80,12 +80,12 @@ class Provider implements AnimeProvider {
         } catch (e) {
             throw this.fail(scope, `${what} ${this.net(e)}`)
         }
-        if (!res.ok) throw this.fail(scope, `${what} answered HTTP ${res.status}`)
+        if (!res.ok) throw this.fail(scope, `${what} answered HTTP ${res.status}`, undefined, this.httpCode(res.status))
         let data: T | null = null
         try {
             data = res.json<T>()
         } catch (_e) {}
-        if (!data || typeof data !== "object") throw this.fail(scope, `${what} answered something other than JSON - this extension needs an update`)
+        if (!data || typeof data !== "object") throw this.fail(scope, `${what} answered something other than JSON - this extension needs an update`, undefined, "changed")
         return data
     }
 
@@ -105,7 +105,7 @@ class Provider implements AnimeProvider {
 
     private async find(q: string): Promise<Hit[]> {
         const data = await this.getJson<{ results?: Hit[] }>("search", "Re:ANIME search", `${this.base}/api/v1/search?q=${encodeURIComponent(q)}`)
-        if (!Array.isArray(data.results)) throw this.fail("search", "Re:ANIME search came in a shape this extension does not understand - it needs an update")
+        if (!Array.isArray(data.results)) throw this.fail("search", "Re:ANIME search came in a shape this extension does not understand - it needs an update", undefined, "changed")
         return data.results
     }
 
@@ -129,7 +129,7 @@ class Provider implements AnimeProvider {
         const cached = this.readCache<Ep[]>(key)
         if (cached) return cached
         const data = await this.getJson<{ data?: Ep[] }>("episodes", "Re:ANIME's episode list", `${this.base}/api/v1/anime/${encodeURIComponent(slug)}/episodes?limit=2000`)
-        if (!Array.isArray(data.data)) throw this.fail("episodes", "Re:ANIME's episode list came in a shape this extension does not understand - it needs an update")
+        if (!Array.isArray(data.data)) throw this.fail("episodes", "Re:ANIME's episode list came in a shape this extension does not understand - it needs an update", undefined, "changed")
         this.writeCache(key, data.data)
         return data.data
     }
@@ -139,7 +139,7 @@ class Provider implements AnimeProvider {
         const cached = this.readCache<Entry[]>(key)
         if (cached) return cached
         const data = await this.getJson<{ servers?: Entry[] }>("server", "Re:ANIME's server list", `${this.base}/api/flix/${al}/${n}`)
-        if (!Array.isArray(data.servers)) throw this.fail("server", "Re:ANIME's server list came in a shape this extension does not understand - it needs an update")
+        if (!Array.isArray(data.servers)) throw this.fail("server", "Re:ANIME's server list came in a shape this extension does not understand - it needs an update", undefined, "changed")
         if (data.servers.length > 0) this.writeCache(key, data.servers)
         return data.servers
     }
@@ -148,7 +148,7 @@ class Provider implements AnimeProvider {
         const key = `flixcloud:video:${aid}`
         const cached = this.readCache<Video>(key)
         if (cached) return cached
-        const data = await this.getJson<{ nodes?: ({ type?: string; data?: any[] } | null)[] }>("server", "FlixCloud", `${this.flix}/d/${aid}/__data.json?v=2`)
+        const data = await this.getJson<{ nodes?: ({ type?: string; status?: number; data?: any[] } | null)[] }>("server", "FlixCloud", `${this.flix}/d/${aid}/__data.json?v=2`)
         const node = Array.isArray(data.nodes) ? data.nodes[1] : null
         const a = node && Array.isArray(node.data) ? node.data : []
         const root = a[0] || {}
@@ -157,9 +157,10 @@ class Provider implements AnimeProvider {
         const fileId = a[vid.fileId]
         const host = a[dl.base]
         const token = a[dl.token]
-        if (node && node.type === "error") throw this.fail("server", "HD-2: FlixCloud no longer has this video")
+        if (node && node.type === "error" && node.status === 404) throw this.fail("server", "HD-2: FlixCloud no longer has this video", undefined, "not_offered")
+        if (node && node.type === "error") throw this.fail("server", `HD-2: FlixCloud's video page failed (${node.status || 500}) - retry in a minute`, undefined, this.httpCode(node.status || 500))
         if (typeof fileId !== "string" || !/^[\w-]+$/.test(fileId) || typeof host !== "string" || !/^https:\/\/[\w.-]+$/.test(host) || typeof token !== "string" || !token) {
-            throw this.fail("server", "HD-2: FlixCloud's video page came in a shape this extension does not understand - it needs an update")
+            throw this.fail("server", "HD-2: FlixCloud's video page came in a shape this extension does not understand - it needs an update", undefined, "changed")
         }
         const subs = await this.subtitles(aid, a[vid.hasSubtitles] === true)
         const out = { url: `${host}/download/${fileId}?token=${encodeURIComponent(token)}`, quality: typeof a[vid.resolution] === "string" ? a[vid.resolution] : "default", subtitles: subs.list }
@@ -200,18 +201,18 @@ class Provider implements AnimeProvider {
         }
         const head = res.text()
         if ((res.status === 206 || res.status === 200) && head.charCodeAt(0) === 0x1a && head.charAt(1) === "E") return
-        if (res.status === 429 || /rate limited/i.test(head)) throw this.fail("server", "HD-2: FlixCloud's download server is over its daily request limit; it usually recovers at 00:00 UTC")
-        const job = res.status === 202 ? /"progress_url"\s*:\s*"(\/download\/[\w-]+\/progress)"/.exec(head) : null
+        if (res.status === 429 || /rate limited/i.test(head)) throw this.fail("server", "HD-2: FlixCloud's download server is over its daily request limit; it usually recovers at 00:00 UTC", undefined, "rate_limited", Math.min(3600, 86400 - (Math.floor(Date.now() / 1000) % 86400)))
+        const job = res.status === 202 && /"progress_url"\s*:/.test(head)
         if (job && wait) {
             let progress = ""
             try {
-                progress = (await fetch(url.replace(/^(https:\/\/[^/]+).*$/, "$1") + job[1], { headers: { Accept: "text/event-stream", Referer: `${this.flix}/` } })).text()
+                progress = (await fetch(url.replace("?", "/progress?"), { headers: { Accept: "text/event-stream", Referer: `${this.flix}/` } })).text()
             } catch (_e) {}
             if (/"status"\s*:\s*"failed"/.test(progress)) throw this.fail("server", "HD-2: FlixCloud could not prepare this video")
             return this.probe(url, false)
         }
-        if (job) throw this.fail("server", "HD-2: FlixCloud is still preparing this video - retry in a minute")
-        throw this.fail("server", `HD-2: FlixCloud's download link answered HTTP ${res.status} without a video`)
+        if (job) throw this.fail("server", "HD-2: FlixCloud is still preparing this video - retry in a minute", undefined, "not_ready", 60)
+        throw this.fail("server", `HD-2: FlixCloud's download link answered HTTP ${res.status} without a video`, undefined, res.status >= 500 ? "unavailable" : undefined)
     }
 
     private net(e: unknown): string {
@@ -222,9 +223,11 @@ class Provider implements AnimeProvider {
         return `could not be reached (${m.slice(0, 120)})`
     }
 
-    private reportError(scope: string, message: string): void {
+    private reportError(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): void {
         try {
-            console.error("SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-flixcloud", scope: scope, msg: this.plain(message) }))
+            const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-flixcloud", scope: scope, msg: this.plain(message), lvl: lvl, code, retryAfter })
+            if (lvl) console.warn(line)
+            else console.error(line)
         } catch (_e) {}
     }
 
@@ -239,8 +242,12 @@ class Provider implements AnimeProvider {
             .replace(/^ +| +$/g, "")
     }
 
-    private fail(scope: string, message: string): string {
-        this.reportError(scope, message)
+    private httpCode(status: number): string | undefined {
+        return status === 429 ? "rate_limited" : status === 401 || status === 403 ? "blocked" : status >= 500 ? "unavailable" : undefined
+    }
+
+    private fail(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): string {
+        this.reportError(scope, message, lvl, code, retryAfter)
         return message
     }
 

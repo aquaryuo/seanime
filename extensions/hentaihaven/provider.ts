@@ -59,23 +59,23 @@ class Provider implements AnimeProvider {
 
     async findEpisodes(id: string): Promise<EpisodeDetails[]> {
         const [post, slug] = id.split("$")
-        if (!/^\d+$/.test(post || "")) throw this.fail("episodes", "Hentai Haven: unrecognized series id - match the series again")
+        if (!/^\d+$/.test(post || "")) throw this.fail("episodes", "Hentai Haven: unrecognized series id - match the series again", undefined, "not_found")
         const eps = await this.episodes(+post, "episodes")
-        if (!eps) throw this.fail("episodes", "Hentai Haven: this series is no longer on the site - match it again", "info")
+        if (!eps) throw this.fail("episodes", "Hentai Haven: this series is no longer on the site - match it again", "info", "not_found")
         return eps.map((e) => ({ id: `${post}$${e.id}`, number: e.n, url: slug ? `${this.site}/watch/${slug}/${e.slug}/` : this.site }))
     }
 
     async findEpisodeServer(episode: EpisodeDetails, _server: string): Promise<EpisodeServer> {
         const [post, chapter] = episode.id.split("$")
         const n = episode.number
-        if (!/^\d+$/.test(post || "") || !/^\d+$/.test(chapter || "")) throw this.fail("server", "Hentai Haven: unrecognized episode id - refresh the episode list")
+        if (!/^\d+$/.test(post || "") || !/^\d+$/.test(chapter || "")) throw this.fail("server", "Hentai Haven: unrecognized episode id - refresh the episode list", undefined, "not_found")
         const list = (await this.raw(+post, "server")) || []
         let ch = list.filter((c) => c && String(c.chapter_id) === chapter && !c.is_deleted)[0]
         if (!ch) {
             const e = this.best(list).filter((x) => x.n === n)[0]
             ch = e && list.filter((c) => c && c.chapter_id === e.id)[0]
         }
-        if (!ch) throw this.fail("server", `Hentai Haven: episode ${n} is no longer on the site - refresh the episode list`, "info")
+        if (!ch) throw this.fail("server", `Hentai Haven: episode ${n} is no longer on the site - refresh the episode list`, "info", "not_found")
         const url = ch.indexable_content_url
         if (typeof url !== "string" || !/^https:\/\/[^\s"?#]+\.m3u8(?:\?[^\s"]*)?$/.test(url)) throw this.changed("server", "stream links")
         const legacy = Number(ch.is_octopus_import) !== 1
@@ -315,7 +315,7 @@ class Provider implements AnimeProvider {
     }
 
     private offline(n: number, host: string, why: string): string {
-        return this.fail("server", `Hentai Haven: episode ${n} is still on the site's old mirror ${host}, which ${why} - it should play again once the site moves it to its new player`, "info")
+        return this.fail("server", `Hentai Haven: episode ${n} is still on the site's old mirror ${host}, which ${why} - it should play again once the site moves it to its new player`, "info", "unavailable")
     }
 
     private subtitles(url: string, master: string): VideoSubtitle[] {
@@ -350,7 +350,7 @@ class Provider implements AnimeProvider {
         if (res.ok) return res
         if (res.status === 404 && (this.body(res) || {}).code === "rest_no_route") throw this.changed(scope, what)
         const wall = res.status === 403 && /challenge/i.test((res.headers && res.headers["Cf-Mitigated"]) || "")
-        throw this.fail(scope, `Hentai Haven: could not load ${what} - ${url.split("/")[2]} ${wall ? "put up a Cloudflare challenge" : "answered"} (HTTP ${res.status})`)
+        throw this.fail(scope, `Hentai Haven: could not load ${what} - ${url.split("/")[2]} ${wall ? "put up a Cloudflare challenge" : "answered"} (HTTP ${res.status})`, undefined, this.httpCode(res.status))
     }
 
     private body(res: FetchResponse): any {
@@ -362,7 +362,7 @@ class Provider implements AnimeProvider {
     }
 
     private changed(scope: string, what: string): string {
-        return this.fail(scope, `Hentai Haven: the site changed how it serves ${what} - this extension needs an update`)
+        return this.fail(scope, `Hentai Haven: the site changed how it serves ${what} - this extension needs an update`, undefined, "changed")
     }
 
     private net(e: unknown): string {
@@ -373,9 +373,9 @@ class Provider implements AnimeProvider {
         return `could not be reached: ${m.slice(0, 120)}`
     }
 
-    private reportError(scope: string, message: string, lvl?: "warn" | "info"): void {
+    private reportError(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): void {
         try {
-            const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-hentaihaven", scope: scope, msg: this.plain(message), lvl: lvl })
+            const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-hentaihaven", scope: scope, msg: this.plain(message), lvl: lvl, code, retryAfter })
             if (lvl) console.warn(line)
             else console.error(line)
         } catch (_e) {}
@@ -392,8 +392,12 @@ class Provider implements AnimeProvider {
             .trim()
     }
 
-    private fail(scope: string, message: string, lvl?: "warn" | "info"): string {
-        this.reportError(scope, message, lvl)
+    private httpCode(status: number): string | undefined {
+        return status === 429 ? "rate_limited" : status === 401 || status === 403 ? "blocked" : status >= 500 ? "unavailable" : undefined
+    }
+
+    private fail(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): string {
+        this.reportError(scope, message, lvl, code, retryAfter)
         return message
     }
 

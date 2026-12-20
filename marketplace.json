@@ -2,7 +2,7 @@
   {
     "id": "aq-animelok",
     "name": "Animelok",
-    "version": "0.1.26",
+    "version": "0.1.27",
     "description": "Only animelok compatibility layer you'll ever need. Dub streams carry every audio track (Japanese, English, Hindi, Tamil, Telugu and more) — pick yours in the player's audio menu.",
     "author": "aquaryuo",
     "type": "onlinestream-provider",
@@ -28,7 +28,7 @@
   {
     "id": "aq-flixcloud",
     "name": "FlixCloud",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "FlixCloud releases as listed on Re:ANIME, matched by AniList id. Plays FlixCloud's MKV of each release (Japanese audio, the release's subtitle tracks) in Chromium-based players and Firefox 145+, not Safari; an episode streams about 1 GB. FlixCloud's download server has a daily request cap and can be unavailable until 00:00 UTC.",
     "author": "aquaryuo",
     "type": "onlinestream-provider",
@@ -41,7 +41,7 @@
   {
     "id": "aq-haifacdn",
     "name": "Haifa CDN",
-    "version": "0.1.7",
+    "version": "0.1.8",
     "description": "Streams from the Haifa CDN private library. Needs an API key from the library owner. Dub streams carry every audio track; pick English in the player's audio menu.",
     "author": "aquaryuo",
     "type": "onlinestream-provider",
@@ -66,7 +66,7 @@
   {
     "id": "aq-hentaicity",
     "name": "Hentai City",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "Only Hentai City compatibility layer you'll ever need. 18+. Subtitles are part of the picture; there are no separate subtitle tracks.",
     "author": "aquaryuo",
     "type": "onlinestream-provider",
@@ -79,7 +79,7 @@
   {
     "id": "aq-hentaihaven",
     "name": "Hentai Haven",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "Only hentaihaven compatibility layer you'll ever need. 18+. Older episodes have their subtitles burned in.",
     "author": "aquaryuo",
     "type": "onlinestream-provider",
@@ -92,7 +92,7 @@
   {
     "id": "aq-kuroko",
     "name": "Kuroko",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "kuroko.cc's copies, matched by AniList id and streamed through kuroko's own proxy. Inazuma is MegaPlay's sub or English dub with subtitles. Kuroko Server 1 is kuroko's own copy, often with several audio languages (switch them in the audio menu). AnimeSalt (dub only) carries English, Hindi, Tamil, Telugu and other dubs as MP4s; pick the language in the Quality menu.",
     "author": "aquaryuo",
     "type": "onlinestream-provider",
@@ -105,7 +105,7 @@
   {
     "id": "aq-miruro",
     "name": "Miruro",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "Miruro's own copies, matched by AniList id. Soft Sub carries every subtitle language (and on many titles every audio language), Hard Sub has English burned in, Dub is the English dub (MegaPlay's copy when Miruro's own would start in Japanese).",
     "author": "aquaryuo",
     "type": "onlinestream-provider",
@@ -118,7 +118,7 @@
   {
     "id": "aq-raretoons",
     "name": "Rare Toons",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Hindi dubs from rareanimes.foo, with Tamil, Telugu and other Indian languages where posted; pick the language in the Quality menu. Matched by title, season and year. Plays the site's Pixeldrain copies: MKV files, often HEVC, under Pixeldrain's daily transfer limit. Titles the site only offers behind a captcha or as season ZIPs are not listed.",
     "author": "aquaryuo",
     "type": "onlinestream-provider",

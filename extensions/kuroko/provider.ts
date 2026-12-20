@@ -29,8 +29,8 @@ class Provider implements AnimeProvider {
     async findEpisodes(id: string): Promise<EpisodeDetails[]> {
         const [al, audio] = id.split("$")
         const e = await this.entry(al)
-        if (!e) throw this.fail("episodes", "kuroko.cc no longer lists this title - search again")
-        if (e.sub < 1) throw this.fail("episodes", "kuroko.cc lists no episodes for this title yet", "info")
+        if (!e) throw this.fail("episodes", "kuroko.cc no longer lists this title - search again", undefined, "not_found")
+        if (e.sub < 1) throw this.fail("episodes", "kuroko.cc lists no episodes for this title yet", "info", "not_ready")
         const out: EpisodeDetails[] = []
         for (let n = 1; n <= e.sub; n++) out.push({ id: `${al}$${n}$${audio}`, number: n, url: `${this.base}/watch?id=${al}&ep=${n}` })
         return out
@@ -40,9 +40,9 @@ class Provider implements AnimeProvider {
         const [al, num, audio] = episode.id.split("$")
         const ep = parseInt(num, 10)
         const dub = audio === "dub"
-        if (server === "AnimeSalt" && !dub) throw this.fail("server", "AnimeSalt is offered for dubs only (its Japanese copy has no subtitles)", "info")
+        if (server === "AnimeSalt" && !dub) throw this.fail("server", "AnimeSalt is offered for dubs only (its Japanese copy has no subtitles)", "info", "not_offered")
         const hls: { [name: string]: string } = { Inazuma: "anikoto", "Kuroko Server 1": "kuroko-1" }
-        if (!hls[server] && server !== "AnimeSalt") throw this.fail("server", `${server} is not offered for this episode`, "info")
+        if (!hls[server] && server !== "AnimeSalt") throw this.fail("server", `${server} is not offered for this episode`, "info", "not_offered")
         const key = `kuroko:src:${al}:${ep}`
         let list = this.readCache<Source[]>(key, this.ttl)
         if (!list) {
@@ -52,7 +52,7 @@ class Provider implements AnimeProvider {
         const usable = list.filter((s) => !!s && typeof s.url === "string" && !!s.url)
         if (hls[server]) {
             const s = usable.filter((x) => x.provider === hls[server] && (x.type || "sub") === audio)[0]
-            if (!s) throw this.fail("server", `${server} ${dub ? "Dub" : "Sub"} is not offered for episode ${ep}`, "info")
+            if (!s) throw this.fail("server", `${server} ${dub ? "Dub" : "Sub"} is not offered for episode ${ep}`, "info", "not_offered")
             return { server, headers: this.headers, videoSources: [{ url: this.abs(s.url as string), type: s.isM3U8 ? "m3u8" : "mp4", quality: s.quality || "auto", subtitles: this.subtitles(s.subs, dub) }] }
         }
         const seen: { [q: string]: boolean } = {}
@@ -62,7 +62,7 @@ class Provider implements AnimeProvider {
             .filter((x) => !seen[x.quality] && (seen[x.quality] = true))
         const english = (x: { quality: string }) => /^english\b/i.test(x.quality)
         langs = langs.filter(english).concat(langs.filter((x) => !english(x)))
-        if (langs.length === 0) throw this.fail("server", `AnimeSalt is not offered for episode ${ep}`, "info")
+        if (langs.length === 0) throw this.fail("server", `AnimeSalt is not offered for episode ${ep}`, "info", "not_offered")
         return { server, headers: this.headers, videoSources: langs.map((x) => ({ url: this.abs(x.s.url as string), type: x.s.isM3U8 ? "m3u8" : "mp4", quality: x.quality, subtitles: [] })) }
     }
 
@@ -110,13 +110,13 @@ class Provider implements AnimeProvider {
         try {
             j = JSON.parse(res.text())
         } catch (_e) {}
-        if (j && j.error === "forbidden") throw this.fail(scope, "kuroko.cc refused the request (forbidden) - its request check changed, the extension needs an update")
-        if (res.status === 429 || res.status === 503) throw this.fail(scope, `kuroko.cc is busy (HTTP ${res.status}) - retry in a minute`)
-        if (!res.ok) throw this.fail(scope, `kuroko.cc answered HTTP ${res.status}${j && j.error ? ` (${String(j.error).slice(0, 80)})` : ""}`)
-        if (!j || typeof j !== "object") throw this.fail(scope, this.shape)
-        if (j.unaired) throw this.fail(scope, "kuroko.cc says this episode has not aired yet", "info")
+        if (j && j.error === "forbidden") throw this.fail(scope, "kuroko.cc refused the request (forbidden) - its request check changed, the extension needs an update", undefined, "changed")
+        if (res.status === 429 || res.status === 503) throw this.fail(scope, `kuroko.cc is busy (HTTP ${res.status}) - retry in a minute`, undefined, this.httpCode(res.status))
+        if (!res.ok) throw this.fail(scope, `kuroko.cc answered HTTP ${res.status}${j && j.error ? ` (${String(j.error).slice(0, 80)})` : ""}`, undefined, this.httpCode(res.status))
+        if (!j || typeof j !== "object") throw this.fail(scope, this.shape, undefined, "changed")
+        if (j.unaired) throw this.fail(scope, "kuroko.cc says this episode has not aired yet", "info", "not_ready")
         if (j.ok === false) throw this.fail(scope, `kuroko.cc could not load this (${String(j.error || "no reason given").slice(0, 80)}) - retry in a minute`)
-        if (!Array.isArray(j[field])) throw this.fail(scope, this.shape)
+        if (!Array.isArray(j[field])) throw this.fail(scope, this.shape, undefined, "changed")
         return j[field]
     }
 
@@ -158,9 +158,9 @@ class Provider implements AnimeProvider {
         return `could not be reached (${m.slice(0, 120)})`
     }
 
-    private reportError(scope: string, message: string, lvl?: "warn" | "info"): void {
+    private reportError(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): void {
         try {
-            const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-kuroko", scope: scope, msg: this.plain(message), lvl: lvl })
+            const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-kuroko", scope: scope, msg: this.plain(message), lvl: lvl, code, retryAfter })
             if (lvl) console.warn(line)
             else console.error(line)
         } catch (_e) {}
@@ -178,8 +178,12 @@ class Provider implements AnimeProvider {
             .replace(/^ +| +$/g, "")
     }
 
-    private fail(scope: string, message: string, lvl?: "warn" | "info"): string {
-        this.reportError(scope, message, lvl)
+    private httpCode(status: number): string | undefined {
+        return status === 429 ? "rate_limited" : status === 401 || status === 403 ? "blocked" : status >= 500 ? "unavailable" : undefined
+    }
+
+    private fail(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): string {
+        this.reportError(scope, message, lvl, code, retryAfter)
         return message
     }
 

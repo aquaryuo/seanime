@@ -19,6 +19,8 @@ function eq(actual, expected, what) {
 }
 
 const compiled = new Map()
+const codes = (logs) => logs.map((l) => JSON.parse(String(l).replace(/^.*?SEHERRv1 /, "")).code)
+
 function compile(src) {
     if (!compiled.has(src)) compiled.set(src, build(src))
     return compiled.get(src)
@@ -217,7 +219,7 @@ console.log("haifacdn")
             "Haifa CDN: Next One isn't in the library yet - requested it",
         ],
     ], "request: auto-approve mints a fresh code for each request and puts it in the note")
-    eq(auto.listings(), 2, "request: an approval drops the cached library so the next search sees the new entry")
+    eq(auto.listings(), 1, "request: an approval keeps the cached library, since the new entry has no episodes yet")
     const pending = mk("ak_test", { autoApprove: "on" }, [{ anilist_id: 666664, status: "pending" }, { anilist_id: 666665, status: "approved" }])
     for (const id of [666664, 666665]) await pending.search({ media: media(id, "X" + id), query: "", dub: false })
     eq(pending.posts.map((x) => x[0] + " " + (x[1].anilist_id || "")), ["/autogen ", "/request 666664"], "request: with auto-approve on, this key's own pending request is sent again with a code; one already past review is left alone")
@@ -1567,9 +1569,10 @@ console.log("miruro")
                     const dubTrack = sunTrack("dub", ep, engSubs)
                     if (o.noSunDub) dubTrack.providers = dubTrack.providers.filter((p) => p.provider !== "sun")
                     const tracks = [sunTrack("ssub", ep, subs.concat(o.extraSubs || [])), sunTrack("sub", ep)].concat(ep <= (o.dubUpTo || show.counts.dub) ? [dubTrack] : []).filter((t) => !(o.noHard && t.track === "sub"))
+                    if (o.noSunSoft) tracks[0].providers = tracks[0].providers.filter((p) => p.provider !== "sun")
                     if (o.empty) return text(skBody({ media: { id: show.id, episodeCounts: { raw: null, sub: null, dub: null } }, episodesData: { __chunk: 1 }, sourcesData: { __chunk: 2 }, episodeNumber: ep }, { 1: { episodes: [], currentEpisode: null }, 2: null }))
                     if (o.renamed) return text(skBody({ media: { id: show.id, episodeCounts: show.counts }, episodes: { list: [] }, sources: { list: [] } }))
-                    const body = skBody({ media: { id: show.id, episodeCounts: show.counts }, episodesData: { __chunk: 1 }, sourcesData: { __chunk: 2 }, episodeNumber: ep }, { 1: { episodes: show.episodes, currentEpisode: null }, 2: { episodeNumber: ep, tracks } })
+                    const body = skBody({ media: { id: show.id, episodeCounts: show.counts }, episodesData: { __chunk: 1 }, sourcesData: { __chunk: 2 }, episodeNumber: ep }, { 1: { episodes: show.episodes, currentEpisode: null }, 2: o.noSources ? null : { episodeNumber: ep, tracks } })
                     const broken = o.chunkError && o.chunkError(ep)
                     return text(broken ? body.split("\n").map((l) => (l.indexOf(`{"type":"chunk","id":${broken},`) === 0 ? JSON.stringify({ type: "chunk", id: broken, error: devalue({ message: "Internal Error" }) }) : l)).join("\n") : body)
                 }
@@ -1581,6 +1584,7 @@ console.log("miruro")
                     return text(`#EXTM3U\n${ja}#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1920x1080${ja ? ',AUDIO="aud"' : ""}\r\nv/${m[2]}.m3u8\n`)
                 }
                 if (/^https:\/\/[^/]+\/m\/v\/\w+\.m3u8$/.test(url)) return text(o.emptyVariant ? "#EXTM3U\n#EXT-X-ENDLIST\n" : "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nhttps://cove.example/a/seg0.jpg\n#EXT-X-ENDLIST\n")
+                if (o.beeDead && /megap\.example/.test(url)) return text("gone", 404)
                 if (/^https:\/\/megap\.example\/\w+\/\d+\/master\.m3u8$/.test(url)) return text(`#EXTM3U\n${o.beeJa ? '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Japanese",LANGUAGE="ja",DEFAULT=YES,URI="ja.m3u8"\n' : ""}#EXT-X-STREAM-INF:BANDWIDTH=1\nindex.m3u8\n`)
                 if (/^https:\/\/megap\.example\/\w+\/\d+\/index\.m3u8$/.test(url)) return text("#EXTM3U\n#EXTINF:5,\nseg-1.ts\n#EXT-X-ENDLIST\n")
                 const sub = /^https:\/\/([^/]+)\/a\/(\w+)\.jpeg$/.exec(url)
@@ -1690,10 +1694,10 @@ console.log("miruro")
     const n2 = flaky.hits.length
     await flaky.findEpisodeServer(ep(4), "Hard Sub")
     eq(flaky.hits.slice(n2).map((h) => h.url)[0], "https://clear.example/m/sub4.m3u8", "miruro: a remembered dead mirror is tried last")
-    const allDead = mkMiruro({ dead: ["cove.example", "clear.example", "vault-7.example"] })
+    const allDead = mkMiruro({ dead: ["cove.example", "clear.example", "vault-7.example"], beeDead: true })
     eq(await err(allDead.findEpisodeServer(ep(4), "Soft Sub")), "Soft Sub: none of Miruro's mirrors served a playable stream", "miruro: no playable mirror fails the server")
     eq(allDead.logs.slice(-1).map((l) => /^error SEHERRv1 .*"ext":"aq-miruro"/.test(l) && l.indexOf("lvl") === -1), [true], "miruro: a dead server is reported as an error")
-    eq(await err(mkMiruro({ emptyVariant: true }).findEpisodeServer(ep(4), "Soft Sub")), "Soft Sub: none of Miruro's mirrors served a playable stream", "miruro: a variant playlist without segments is not playable")
+    eq(await err(mkMiruro({ emptyVariant: true, beeDead: true }).findEpisodeServer(ep(4), "Soft Sub")), "Soft Sub: none of Miruro's mirrors served a playable stream", "miruro: a variant playlist without segments is not playable")
     const clock = { t: 1e12, step: 3500 }
     const slow = mkMiruro({ dead: ["cove.example", "clear.example", "vault-7.example"], clock })
     slow.store.set(`miruro:src:${show.id}:4`, { at: clock.t, data: { ssub: { mirrors: ["cove.example", "clear.example", "vault-7.example"].map((h) => ({ url: `https://${h}/m/ssub4.m3u8`, headers: H })), subs: [] } } })
@@ -1707,6 +1711,11 @@ console.log("miruro")
     eq([bothJa.videoSources[0].url, bothJa.headers], ["https://cove.example/m/dub2.m3u8", H], "miruro: when MegaPlay's dub also carries Japanese audio, the sun dub is kept")
     const noSun = await mkMiruro({ noSunDub: true }).findEpisodeServer(ep(2, "dub"), "Dub")
     eq(noSun.videoSources[0].url, "https://megap.example/dub/2/master.m3u8", "miruro: a dub track without a sun copy plays MegaPlay's")
+    eq([(await mkMiruro({ noSunSoft: true }).findEpisodeServer(ep(2), "Soft Sub")).videoSources[0].url, (await mkMiruro({ dead: ["cove.example", "clear.example", "vault-7.example"] }).findEpisodeServer(ep(2), "Soft Sub")).videoSources[0].url], ["https://megap.example/ssub/2/master.m3u8", "https://megap.example/ssub/2/master.m3u8"], "miruro: Soft Sub plays MegaPlay's copy when the sun copy is missing or dead")
+    const early = mkMiruro({ noSources: true })
+    eq([await err(early.findEpisodeServer(ep(2), "Soft Sub")), codes(early.logs)], ["Miruro has not added sources yet, so this episode has no stream", ["not_ready"]], "miruro: an episode listed before its sources is not ready, not a broken extension")
+    const dead = mkMiruro()
+    eq([await err(dead.findEpisodes("nope$sub")), await err(dead.findEpisodeServer(ep(9), "Soft Sub")), await err(dead.findEpisodeServer(ep(4, "dub"), "Dub")), codes(dead.logs)], ["Miruro no longer lists this title - search again", "Miruro has no episode 9 for this title", "Dub is not offered for this episode", ["not_found", "not_found", "not_offered"]], "miruro: a dead title, a dead episode and a missing track carry different codes")
     const softJa = await mkMiruro({ jaDub: true }).findEpisodeServer(ep(1), "Soft Sub")
     eq(softJa.videoSources[0].url, "https://cove.example/m/ssub1.m3u8", "miruro: the Japanese-audio check applies only to Dub")
 
@@ -1799,7 +1808,7 @@ console.log("flixcloud")
                     const list = o.tracks || (o.many ? Array.from({ length: 60 }, (_, i) => track(i, `Lang ${i}`)) : [track(0, "Arabic (Saudi Arabia)"), track(1, "English (Track 2 (ENG))", o.noDefault ? false : true), track(1, "English (Track 2 (ENG))"), track(2, "German (Track 4 (GER))", false, "srt"), track(3, 'English (Signs \\"S\\")'), track(4, "English (PGS)", false, "sup")])
                     return reply({}, 200, `<script>kit.start(app,{data:{subtitles:[${list.join(",")}],ios_ua:false}})</script>`)
                 }
-                if (/^https:\/\/fetch8\.flixcloud\.cc\/download\/file-\w+\/progress$/.test(url)) return o.progressDown ? Promise.reject(new Error("timeout")) : reply({}, 200, `data: {"percent":40,"status":"building"}\n\ndata: {"percent":100,"status":"${o.buildFails ? "failed" : "ready"}"}\n\n`)
+                if (/^https:\/\/fetch8\.flixcloud\.cc\/download\/file-\w+\/progress\?token=eyJ\.a%2Bb%2Fc%3D$/.test(url)) return o.progressDown ? Promise.reject(new Error("timeout")) : reply({}, 200, `data: {"percent":40,"status":"building"}\n\ndata: {"percent":100,"status":"${o.buildFails ? "failed" : "ready"}"}\n\n`)
                 m = /^https:\/\/fetch8\.flixcloud\.cc\/download\/file-\w+\?token=(.*)$/.exec(url)
                 if (m) {
                     if (o.probe === 429) return reply({}, 429, "<title>This website has been temporarily rate limited | dl.spacedl.top | Cloudflare</title>")
@@ -1914,12 +1923,20 @@ console.log("flixcloud")
     ], "flix: a rate-limited worker, a refused link, a removed video, a changed page, a failing API and DNS each say what failed")
     const built = mkFlix({ build: [true] })
     const bv = await built.findEpisodeServer(epOf(1), "HD-2")
-    eq([bv.server, built.hits.slice(-3), built.sent.slice(-2)[0]], ["HD-2", ["/download/file-aid1?token=eyJ.a%2Bb%2Fc%3D", "/download/file-aid1/progress", "/download/file-aid1?token=eyJ.a%2Bb%2Fc%3D"], { Accept: "text/event-stream", Referer: "https://flixcloud.cc/" }], "flix: a video FlixCloud builds on demand (HTTP 202) waits on its progress stream, then probes once more")
+    eq([bv.server, built.hits.slice(-3), built.sent.slice(-2)[0]], ["HD-2", ["/download/file-aid1?token=eyJ.a%2Bb%2Fc%3D", "/download/file-aid1/progress?token=eyJ.a%2Bb%2Fc%3D", "/download/file-aid1?token=eyJ.a%2Bb%2Fc%3D"], { Accept: "text/event-stream", Referer: "https://flixcloud.cc/" }], "flix: a video FlixCloud builds on demand (HTTP 202) waits on its progress stream, then probes once more")
     eq([
         await err(mkFlix({ build: [true], buildFails: true }).findEpisodeServer(epOf(1), "HD-2")),
         await err(mkFlix({ build: [true, true] }).findEpisodeServer(epOf(1), "HD-2")),
         (await mkFlix({ build: [true], progressDown: true }).findEpisodeServer(epOf(1), "HD-2")).server,
     ], ["HD-2: FlixCloud could not prepare this video", "HD-2: FlixCloud is still preparing this video - retry in a minute", "HD-2"], "flix: a failed build says so, a build still running after the wait says to retry, and a dropped progress stream still probes again")
+    const capped429 = mkFlix({ probe: 429 })
+    await err(capped429.findEpisodeServer(epOf(1), "HD-2"))
+    const wait = JSON.parse(capped429.logs.slice(-1)[0].replace(/^.*?SEHERRv1 /, ""))
+    const left = Math.min(3600, 86400 - (Math.floor(Date.now() / 1000) % 86400))
+    eq([wait.code, Number.isInteger(wait.retryAfter) && Math.abs(wait.retryAfter - left) < 5 || wait.retryAfter], ["rate_limited", true], "flix: the daily cap asks for a retry in an hour, or at 00:00 UTC when that is sooner")
+    const busyBuild = mkFlix({ build: [true, true] })
+    await err(busyBuild.findEpisodeServer(epOf(1), "HD-2"))
+    eq([codes(busyBuild.logs), JSON.parse(busyBuild.logs.slice(-1)[0].replace(/^.*?SEHERRv1 /, "")).retryAfter], [["not_ready"], 60], "flix: a video still being prepared is not ready, with a retry time")
     const htmlFlix = { flixHtml: true }
     const hf = mkFlix(htmlFlix)
     const hf1 = await err(hf.findEpisodeServer(epOf(1), "HD-2"))
@@ -2109,6 +2126,11 @@ console.log("raretoons")
     eq((await part.findEpisodeServer({ id: "1$dub$1" }, "Pixeldrain")).videoSources.map((v) => v.quality), ["Hindi (Original)", "Tamil"], "rare: a removed file is dropped and the rest still play")
     eq(await err(mkRare({ files: { h2: gone } }).findEpisodeServer({ id: "1$dub$2" }, "Pixeldrain")), "This episode was removed from Pixeldrain", "rare: an episode with every file removed says so")
     eq(await err(mkRare({ files: { h2: p.r({ success: true, availability: "file_rate_limited_captcha_required" }) } }).findEpisodeServer({ id: "1$dub$2" }, "Pixeldrain")), "Pixeldrain is limiting this file right now - retry later", "rare: a limited file is named, not played or worked around")
+    const capLogs = []
+    const capped = load("raretoons", { console: { log() {}, info() {}, warn: (s) => capLogs.push(s), error: (s) => capLogs.push(s) } })
+    capped.page = async () => ({ links: [{ ep: 1, file: "x", quality: "Hindi", audio: "dub" }] })
+    for (const why of ["Pixeldrain is limiting this file right now - retry later", "Pixeldrain is limiting requests (HTTP 429) - retry later"]) { capped.check = async () => why; await err(capped.findEpisodeServer({ id: "1$dub$1" }, "Pixeldrain")) }
+    eq(codes(capLogs), ["not_ready", "rate_limited"], "rare: one limited file does not pause every title, a refused request does")
     eq([await err(p.findEpisodeServer({ id: "1$dub$9" }, "Pixeldrain")), await err(p.findEpisodeServer({ id: "1$dub$1" }, "Other"))], ["Rare Toons no longer lists this episode - refresh the episode list", "Other is not offered for this episode"], "rare: a vanished episode and an unknown server")
     eq([await err(ask(mkRare({ status: 503 }), {})), await err(ask(mkRare({ status: 403 }), {})), await err(ask(mkRare({ html: true }), {}))], ["Rare Toons is busy (HTTP 503) - retry in a minute", "Rare Toons refused the request (HTTP 403)", "Rare Toons answered in a shape this extension does not understand - it needs an update"], "rare: site failures are named")
     eq((await p.search({ query: "show tell", dub: true, media: {} })).map((x) => x.id), ["1$dub$0", "2$dub$0", "3$dub$0", "5$dub$0"], "rare: a manual search lists the site's own posts, season bundles left out")
@@ -2121,8 +2143,49 @@ console.log("error channel")
     load("animelok", cap).fail("server", "c")
     load("animelok", cap).fail("server", "d", "info")
     eq(out.map((s) => s.replace(/"t":\d+/, "")), ['SEHERRv1 {,"ext":"aq-animelok","scope":"server","msg":"c"}', 'warn SEHERRv1 {,"ext":"aq-animelok","scope":"server","msg":"d","lvl":"info"}'], "lvl: an error goes to console.error with no lvl field; a notice carries its level and goes to console.warn")
-    const sites = (name) => { const src = fs.readFileSync(`${ROOT}/extensions/${name}/provider.ts`, "utf8"); return [(src.match(/, "warn"\)/g) || []).length, (src.match(/, "info"\)/g) || []).length] }
+    const sites = (name) => { const src = fs.readFileSync(`${ROOT}/extensions/${name}/provider.ts`, "utf8"); return [(src.match(/, "warn"\)/g) || []).length, (src.match(/, "info"(?:, "\w+")?\)/g) || []).length] }
     eq(["animelok", "animepahe"].map(sites), [[0, 1], [0, 0]], "lvl: only the listed recovered and expected reports are relabelled")
+}
+
+console.log("error codes")
+{
+    const CODES = ["not_found", "not_offered", "not_ready", "rate_limited", "blocked", "changed", "unavailable"]
+    const bad = []
+    for (const name of ["haifacdn", "animelok", "miruro", "flixcloud", "kuroko", "hentaicity", "hentaihaven", "raretoons"]) {
+        const src = fs.readFileSync(`${ROOT}/extensions/${name}/provider.ts`, "utf8")
+        const used = [...src.matchAll(/(?:undefined|"info"|"warn"), [^\n]*?"([a-z]+_[a-z]+|blocked|changed|unavailable)"/g)].map((m) => m[1])
+        if (used.length === 0) bad.push(name + ": none")
+        for (const c of used) if (!CODES.includes(c)) bad.push(`${name}: ${c}`)
+        const lines = []
+        const p = load(name, { console: { log() {}, info() {}, warn: (s) => lines.push(s), error: (s) => lines.push(s) } })
+        const thrown = p.fail("server", "It\u2019s late", "info", "not_ready", 60)
+        p.fail("server", "plain")
+        const [a, b] = lines.map((l) => JSON.parse(l.slice(9)))
+        if (typeof thrown !== "string" || a.code !== "not_ready" || a.retryAfter !== 60 || "code" in b || "retryAfter" in b) bad.push(name + ": log line")
+    }
+    eq(bad, [], "codes: every coded extension throws plain text and puts only agreed codes in its log line")
+
+    const run = async (name, over, call) => {
+        const lines = []
+        const p = load(name, { ...over, console: { log() {}, info() {}, warn: (s) => lines.push(s), error: (s) => lines.push(s) } })
+        const e = await call(p).then(() => "no error", (x) => String(x))
+        const hit = lines.map((l) => JSON.parse(l.slice(9))).filter((l) => l.msg === e.replace(/[\u2013\u2014]/g, "-").replace(/\u2019/g, "'")).pop()
+        return hit ? hit.code || "none" : "unlogged"
+    }
+    const rep = (status, body) => () => Promise.resolve({ ok: status < 400, status, url: "", headers: {}, cookies: {}, text: () => (typeof body === "string" ? body : JSON.stringify(body)), json: () => JSON.parse(typeof body === "string" ? body : JSON.stringify(body)) })
+
+    const node = (status) => JSON.stringify({ type: "data", nodes: [null, { type: "error", error: { message: "x" }, status }] })
+    const mir = (status) => run("miruro", { fetch: rep(200, node(status)) }, (p) => p.findEpisodes("abc$sub"))
+    eq([await mir(404), await mir(500), await mir(undefined), await run("miruro", { fetch: rep(200, node(500)) }, (p) => p.search({ query: "x", dub: false, media: {} }))], ["not_found", "unavailable", "unavailable", "unavailable"], "codes: Miruro's error page counts as a dead title only when it is a 404")
+    const flix = (status) => run("flixcloud", { fetch: (url) => (url.indexOf("/api/") !== -1 ? rep(200, { success: true, servers: [{ dataLink: "https://flixcloud.cc/e/aid1?v=2", dataType: "sub", hardsub: false }] }) : rep(200, node(status)))() }, (p) => p.findEpisodeServer({ id: "1$1$sub", number: 1, url: "" }, "HD-2"))
+    eq([await flix(404), await flix(500), await flix(undefined)], ["not_offered", "unavailable", "unavailable"], "codes: FlixCloud's video counts as removed only on a 404")
+    const rare = (states) => run("raretoons", {}, (p) => ((p.page = async () => ({ links: states.map((s) => ({ ep: 1, file: s, quality: s, audio: "dub" })) })), (p.check = async (s) => s), p.findEpisodeServer({ id: "1$dub$1", number: 1, url: "" }, "Pixeldrain")))
+    const removed = "This episode was removed from Pixeldrain"
+    eq([await rare([removed, removed]), await rare([removed, "Pixeldrain is limiting requests (HTTP 429) - retry later"]), await rare([removed, "Pixeldrain answered HTTP 502"])], ["not_offered", "rate_limited", "none"], "codes: a Rare Toons episode is given up only when every copy was removed")
+    const city = (a, b) => run("hentaicity", { fetch: (url) => (url.indexOf("AAAAAAAAAAA") !== -1 ? a : b)() }, (p) => p.findEpisodeServer({ id: "AAAAAAAAAAA,BBBBBBBBBBB", number: 1, url: "" }, "Hentai City"))
+    eq([await city(rep(404, ""), rep(404, "")), await city(rep(404, ""), rep(503, "")), await city(rep(403, "<title>Service Unavailable</title>"), rep(404, ""))], ["not_found", "unavailable", "unavailable"], "codes: a Hentai City episode is gone only when every copy is")
+    const empty = { slug: "s", dub: 0, episodes: [] }
+    eq([await run("miruro", {}, (p) => ((p.watch = async () => ({ listing: empty, kinds: {} })), p.findEpisodes("abc$sub"))), await run("miruro", {}, (p) => ((p.watch = async () => ({ listing: { ...empty, episodes: [{ number: 1, title: "" }] }, kinds: {} })), p.findEpisodes("abc$dub")))], ["not_ready", "not_offered"], "codes: a Miruro title with no episodes yet is not ready, one without a dub is not offered")
 }
 
 console.log("configuration")

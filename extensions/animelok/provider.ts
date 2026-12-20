@@ -23,8 +23,8 @@ class Provider implements AnimeProvider {
         }
         if (!opts.dub) return []
         const first = await this.probe(anilistId, 1)
-        if (first.status === "badshape") throw this.fail("search", `animelok: ${this.base} answered for AniList id ${anilistId} in a shape this extension does not understand — the site changed its API; this extension needs an update.`)
-        if (first.status === "fail") throw this.fail("search", `animelok: search failed - the site ${first.why}`)
+        if (first.status === "badshape") throw this.fail("search", `animelok: ${this.base} answered for AniList id ${anilistId} in a shape this extension does not understand — the site changed its API; this extension needs an update.`, undefined, "changed")
+        if (first.status === "fail") throw this.fail("search", `animelok: search failed - the site ${first.why}`, undefined, this.whyCode(first.why))
         if (first.status !== "ok") return []
         const epCount = opts.media.episodeCount && opts.media.episodeCount > 0 ? opts.media.episodeCount : 0
         const title = opts.media.englishTitle || opts.media.romajiTitle || `Anime ${anilistId}`
@@ -57,9 +57,9 @@ class Provider implements AnimeProvider {
     async findEpisodeServer(episode: EpisodeDetails, server: string): Promise<EpisodeServer> {
         const meta = this.decode(episode.id)
         const e = await this.probe(meta.anilistId, meta.num)
-        if (e.status === "notfound") throw this.fail("server", `animelok: episode ${meta.num} has no multi-language dub on this site`, "info")
-        if (e.status === "badshape") throw this.fail("server", `animelok: the site answered for episode ${meta.num} in a shape this extension does not understand — the site changed its API; this extension needs an update.`)
-        if (e.status !== "ok") throw this.fail("server", `animelok: episode ${meta.num} lookup failed - the site ${e.why}`)
+        if (e.status === "notfound") throw this.fail("server", `animelok: episode ${meta.num} has no multi-language dub on this site`, "info", "not_offered")
+        if (e.status === "badshape") throw this.fail("server", `animelok: the site answered for episode ${meta.num} in a shape this extension does not understand — the site changed its API; this extension needs an update.`, undefined, "changed")
+        if (e.status !== "ok") throw this.fail("server", `animelok: episode ${meta.num} lookup failed - the site ${e.why}`, undefined, this.whyCode(e.why))
         const v = await this.video(e.origin, e.hash)
         return {
             server: "Auto",
@@ -126,13 +126,13 @@ class Provider implements AnimeProvider {
         } catch (e) {
             throw this.fail("server", `animelok: the ${host} player ${this.net(e)}`)
         }
-        if (!res.ok) throw this.fail("server", `animelok: the ${host} player answered HTTP ${res.status}`)
+        if (!res.ok) throw this.fail("server", `animelok: the ${host} player answered HTTP ${res.status}`, undefined, this.httpCode(res.status))
         let data: { securedLink?: string; videoSource?: string } | undefined
         try {
             data = res.json<{ securedLink?: string; videoSource?: string }>()
         } catch (_e) {}
         const url = (data && (data.securedLink || data.videoSource)) || ""
-        if (!/^https:\/\//i.test(url)) throw this.fail("server", `animelok: the ${host} player answered without a stream link - this extension needs an update`)
+        if (!/^https:\/\//i.test(url)) throw this.fail("server", `animelok: the ${host} player answered without a stream link - this extension needs an update`, undefined, "changed")
         const out = { url, subtitles: await this.subtitles(origin, hash) }
         this.writeCache(cacheKey, out)
         return out
@@ -163,7 +163,7 @@ class Provider implements AnimeProvider {
         const e = await this.probe(anilistId, ep)
         if (e.status === "ok") return e.hash
         if (e.status === "notfound") return ""
-        throw this.fail("episodes", `animelok: counting episodes failed - the site ${e.why || "answered in a shape this extension does not understand"}`)
+        throw this.fail("episodes", `animelok: counting episodes failed - the site ${e.why || "answered in a shape this extension does not understand"}`, undefined, e.why ? this.whyCode(e.why) : "changed")
     }
 
     private async probeEpisodeCount(anilistId: number, max: number): Promise<number> {
@@ -208,9 +208,13 @@ class Provider implements AnimeProvider {
         return { anilistId: parseInt(parts[0] || "0", 10) || 0, num: parseInt(parts[2] || "0", 10) || 0 }
     }
 
-    private reportError(scope: string, message: string, lvl?: "warn" | "info"): void {
+    private whyCode(why: string): string | undefined {
+        return this.httpCode(parseInt((/HTTP (\d+)/.exec(why) || ["", "0"])[1], 10))
+    }
+
+    private reportError(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): void {
         try {
-            const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-animelok", scope: scope, msg: this.plain(message), lvl: lvl })
+            const line = "SEHERRv1 " + JSON.stringify({ t: Date.now(), ext: "aq-animelok", scope: scope, msg: this.plain(message), lvl: lvl, code, retryAfter })
             if (lvl) console.warn(line)
             else console.error(line)
         } catch (_e) {}
@@ -228,8 +232,12 @@ class Provider implements AnimeProvider {
             .replace(/^ +| +$/g, "")
     }
 
-    private fail(scope: string, message: string, lvl?: "warn" | "info"): string {
-        this.reportError(scope, message, lvl)
+    private httpCode(status: number): string | undefined {
+        return status === 429 ? "rate_limited" : status === 401 || status === 403 ? "blocked" : status >= 500 ? "unavailable" : undefined
+    }
+
+    private fail(scope: string, message: string, lvl?: "warn" | "info", code?: string, retryAfter?: number): string {
+        this.reportError(scope, message, lvl, code, retryAfter)
         return message
     }
 
