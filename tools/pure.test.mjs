@@ -637,14 +637,14 @@ console.log("kickassanime")
 {
     const busy = "kickassanime: too many requests right now - wait a minute and retry"
     const doc = (html) => () => ({ attr: () => { const m = /<astro-island\b[^>]*?\sprops="([^"]*)"/.exec(html); return m ? m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&") : undefined } })
-    // A fake kaa.lt: routes are "METHOD path" prefixes, the player host reads as @player, anything unrouted is a 404.
+    // A fake kaa.al: routes are "METHOD path" prefixes, the player host reads as @player, anything unrouted is a 404.
     const site = (routes, mem = {}) => {
         const hits = []
         const p = load("kickassanime", {
             $store: store(mem),
             LoadDoc: doc,
             fetch: (url, opts) => {
-                const key = `${(opts && opts.method) || "GET"} ${url.replace("https://kaa.lt", "").replace("https://krussdomi.com", "@player")}`
+                const key = `${(opts && opts.method) || "GET"} ${url.replace("https://kaa.al", "").replace("https://krussdomi.com", "@player")}`
                 hits.push(opts && opts.body ? `${key} ${opts.body}` : key)
                 for (const k in routes) if (key.startsWith(k)) return reply(routes[k][0], routes[k][1])
                 return reply(404, "")
@@ -679,7 +679,7 @@ console.log("kickassanime")
     }
     const media = { id: 154587, romajiTitle: "Sousou no Frieren", englishTitle: "Frieren: Beyond Journey's End", synonyms: [], format: "TV", startDate: { year: 2023 } }
     const s1 = site({ "POST /api/fsearch": [200, frieren] })
-    eq([await s1.p.search({ media, query: "Frieren", dub: false }), s1.hits], [[{ id: "frieren-2d15$ja-JP$sub", title: "Sousou no Frieren", url: "https://kaa.lt/frieren-2d15", subOrDub: "sub" }], ['POST /api/fsearch {"page":1,"query":"Sousou no Frieren"}']], "search: the first query settles the pick and stops the rest; the id carries the site locale and the audio")
+    eq([await s1.p.search({ media, query: "Frieren", dub: false }), s1.hits], [[{ id: "frieren-2d15$ja-JP$sub", title: "Sousou no Frieren", url: "https://kaa.al/frieren-2d15", subOrDub: "sub" }], ['POST /api/fsearch {"page":1,"query":"Sousou no Frieren"}']], "search: the first query settles the pick and stops the rest; the id carries the site locale and the audio")
     const s2 = site({ "POST /api/fsearch": [200, frieren] })
     const sequel = { ...media, id: 182255, romajiTitle: "Sousou no Frieren 2nd Season", englishTitle: "Frieren: Beyond Journey's End Season 2", startDate: { year: 2026 } }
     eq((await s2.p.search({ media: sequel, query: "x", dub: false })).map((r) => r.id), ["frieren-s2-7dcd$ja-JP$sub"], "match: a sequel season takes its own entry")
@@ -752,6 +752,12 @@ console.log("kickassanime")
     const down = site({ "POST /api/fsearch": [522, ""] })
     const downErr = await down.p.search({ media: { id: 1, romajiTitle: "Sousou no Frieren", englishTitle: "Frieren" }, query: "Frieren", dub: false }).catch((e) => e)
     eq([downErr, down.hits.length], ["kickassanime: search failed (site unreachable)", 1], "search: a failing site stops the search at its first answer instead of sending every query")
+    const http404 = site({ "POST /api/fsearch": [404, {}] })
+    eq([await http404.p.search({ media, query: "Frieren", dub: false }).catch((e) => e), http404.hits.length], ["kickassanime: search answered HTTP 404 - the site moved or changed its API", 1], "search: an HTTP 404 is named and stops the search at once")
+    const http403 = site({ "POST /api/fsearch": [403, {}] })
+    eq([await http403.p.search({ media, query: "Frieren", dub: false }).catch((e) => e), http403.hits.length], ["kickassanime: search answered HTTP 403 - the site refused the request", 1], "search: an HTTP 403 is named and stops the search at once")
+    const odd = site({ "POST /api/fsearch": [400, { message: "bad query" }] })
+    eq([await odd.p.search({ media, query: "Frieren", dub: false }).catch((e) => e), odd.hits.length > 1], ["kickassanime: search answer not recognized - the site changed its API", true], "search: a rejected query moves on to the next title")
     const moved = site({ "GET /api/show/f/episode/ep-1-s1": [200, { servers: [{ name: "VidStreaming", src: "https://krussdomi.com/cat-player/player?id=v" }] }], "GET @player/cat-player/player?id=v": [200, "<html>new player</html>"] })
     eq(await moved.p.findEpisodeServer({ id: "f$1$s1$ja-JP$sub", number: 1, url: "" }, "Auto").catch((e) => e), "kickassanime: no playable stream for episode 1 - the player page was not recognized - the site changed its player; this extension needs an update", "server: a player page in a new shape says the extension needs an update, not to retry")
     eq(load("kickassanime", { $getUserPreference: () => "https://kaa.mirror/" }).baseUrl, "https://kaa.mirror", "config: a mirror loses its trailing slash")
@@ -996,7 +1002,7 @@ console.log("configuration")
     const DEFAULTS = {
         anikoto: "https://anikototv.to",
         anizone: "https://anizone.to",
-        kickassanime: "https://kaa.lt",
+        kickassanime: "https://kaa.al",
         mkissa: "https://mkissa.to",
     }
     for (const name in DEFAULTS) {

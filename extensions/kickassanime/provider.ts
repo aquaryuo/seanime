@@ -8,7 +8,7 @@ type Sub = { origin: string; lang: string; label: string }
 type Source = { m3u8: string; origin: string; subs: Sub[] }
 
 class Provider implements AnimeProvider {
-    private baseUrl = this.cfg("baseUrl", "https://kaa.lt").replace(/\/+$/, "")
+    private baseUrl = this.cfg("baseUrl", "https://kaa.al").replace(/\/+$/, "")
     private cacheTtl = 900000
     private srcCacheTtl = 300000
     private timeout = 20
@@ -45,8 +45,9 @@ class Provider implements AnimeProvider {
                         down = true
                         return
                     }
-                    const body = res.ok ? this.json(res) : null
-                    if (res.ok) anyOk = true
+                    if (!res.ok && res.status !== 400) throw this.fail("search", `kickassanime: search answered HTTP ${res.status} - ${res.status === 403 ? "the site refused the request" : "the site moved or changed its API"}`)
+                    const body = this.json(res)
+                    anyOk = true
                     cards = this.parseCards(body)
                     if (body && Array.isArray(body.result)) {
                         anyShape = true

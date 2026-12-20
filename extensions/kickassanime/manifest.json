@@ -1,14 +1,14 @@
 {
   "id": "aq-kickassanime",
   "name": "KickAssAnime",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/main/extensions/kickassanime/manifest.json",
   "language": "typescript",
   "type": "onlinestream-provider",
   "description": "Only kickassanime compatibility layer you'll ever need. Dub streams carry both audio tracks — pick English in the player's audio menu once and Seanime remembers it for that series.",
   "author": "aquaryuo",
   "icon": "https://raw.githubusercontent.com/aquaryuo/seanime/main/extensions/kickassanime/icon.png",
-  "website": "https://kaa.lt",
+  "website": "https://kaa.al",
   "lang": "en",
   "payloadURI": "https://raw.githubusercontent.com/aquaryuo/seanime/main/extensions/kickassanime/provider.ts",
   "userConfig": {
@@ -19,7 +19,7 @@
         "type": "text",
         "name": "baseUrl",
         "label": "Site domain",
-        "default": "https://kaa.lt"
+        "default": "https://kaa.al"
       }
     ]
   }

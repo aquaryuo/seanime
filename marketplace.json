@@ -28,14 +28,14 @@
   {
     "id": "aq-kickassanime",
     "name": "KickAssAnime",
-    "version": "0.1.6",
+    "version": "0.1.7",
     "description": "Only kickassanime compatibility layer you'll ever need. Dub streams carry both audio tracks — pick English in the player's audio menu once and Seanime remembers it for that series.",
     "author": "aquaryuo",
     "type": "onlinestream-provider",
     "language": "typescript",
     "lang": "en",
     "icon": "https://raw.githubusercontent.com/aquaryuo/seanime/main/extensions/kickassanime/icon.png",
-    "website": "https://kaa.lt",
+    "website": "https://kaa.al",
     "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/main/extensions/kickassanime/manifest.json"
   },
   {

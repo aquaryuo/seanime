@@ -10,7 +10,7 @@ Since you're here anyway: these are the released [Seanime](https://seanime.rahim
 | --- | --- | --- |
 | `anikoto` | Online | anikototv.to |
 | `anizone` | Online | anizone.to |
-| `kickassanime` | Online | kaa.lt |
+| `kickassanime` | Online | kaa.al |
 | `mkissa` | Online | mkissa.to; drops captchas after few lookups -> `extensions/mkissa/captcha-relay.mjs` clears from browser tab |
 
 ---
