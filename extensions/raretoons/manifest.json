@@ -1,0 +1,26 @@
+{
+  "id": "aq-raretoons",
+  "name": "Rare Toons",
+  "version": "0.1.0",
+  "manifestURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/raretoons/manifest.json",
+  "language": "typescript",
+  "type": "onlinestream-provider",
+  "description": "Hindi dubs from rareanimes.foo, with Tamil, Telugu and other Indian languages where posted; pick the language in the Quality menu. Matched by title, season and year. Plays the site's Pixeldrain copies: MKV files, often HEVC, under Pixeldrain's daily transfer limit. Titles the site only offers behind a captcha or as season ZIPs are not listed.",
+  "author": "aquaryuo",
+  "icon": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/raretoons/icon.png",
+  "website": "https://www.rareanimes.foo",
+  "lang": "hi",
+  "payloadURI": "https://raw.githubusercontent.com/aquaryuo/seanime/gate/extensions/raretoons/provider.ts",
+  "userConfig": {
+    "version": 1,
+    "requiresConfig": false,
+    "fields": [
+      {
+        "type": "text",
+        "name": "baseUrl",
+        "label": "Site domain",
+        "default": "https://www.rareanimes.foo"
+      }
+    ]
+  }
+}

@@ -18,7 +18,13 @@ function eq(actual, expected, what) {
     }
 }
 
+const compiled = new Map()
 function compile(src) {
+    if (!compiled.has(src)) compiled.set(src, build(src))
+    return compiled.get(src)
+}
+
+function build(src) {
     return execFileSync("npx", ["esbuild", "--loader=ts", "--target=es2018"], {
         input: fs.readFileSync(src),
         encoding: "utf8",
@@ -2046,6 +2052,66 @@ console.log("kuroko")
     delete flaky.backend
     eq([first, (await heal.findEpisodeServer(epOf(1), "Inazuma")).server], ["kuroko.cc could not load this (Stream backend is not reachable.) - retry in a minute", "Inazuma"], "kuroko: a failed lookup is not cached")
     eq([mkKuroko({ prefs: { baseUrl: "https://kuroko.to/" } }).base, mkKuroko({ prefs: { baseUrl: "{{baseUrl}}" } }).base], ["https://kuroko.to", "https://kuroko.cc"], "kuroko: the domain setting is used without its trailing slash and a placeholder falls back")
+}
+
+console.log("raretoons")
+{
+    const pd = (id, t = "DLBeta") => `[<a href="https://pixeldrain.com/u/${id}" target="_blank">${t}</a>]`
+    const other = '[<a href="https://argon.razorshell.space/downlead/x">WatchMultQuality</a>] [<a href="https://hubcloud.mov/drive/y">HubCloud</a>]'
+    const season = `<p>🕓Release Year: 2018 (2026 &#8211; Hindi Release)</p><p>Episode 01 &#8211; Golden Storm</p><p>Tamil &#8211; ${other} ${pd("t1")}</p><p>Hindi &#8211; ${other} ${pd("h1")}</p><p>Episode 01 &#8211; Untouched BluRay (Hindi) &#8211; ${pd("o1")}</p><p>Episode 02 &#8211; Two</p><p>Hindi Uncut &#8211; ${pd("h2")}</p><p>Hindi Sub &#8211; ${pd("s2")}</p><p>Episode 03 &#8211; Captcha only</p><p>Hindi &#8211; ${other}</p><h4>Season 1 Hindi ZIP Batch File</h4><h3>${pd("zip", "ZIP &#8211; PIXEL")}</h3>`
+    const film = `<h4>Hindi &#8211; Download</h4><h3><a href="https://hubcloud.mov/drive/a">HubCloud</a></h3><h3>${pd("fh")}</h3><h4>Tamil &#8211; Download</h4><h3><a href="https://hubcloud.mov/drive/b">WatchNow</a></h3><h3>${pd("ft")}</h3>`
+    const posts = [
+        [1, "Show &amp; Tell Season 1 Hindi Dubbed Episodes Download HD", season],
+        [2, "Show &amp; Tell Season 2 &#8211; Episodes Hindi Dubbed Download HD", season],
+        [3, "Show &amp; Tell (2020) Movie Hindi &#8211; Tamil Download HD", film],
+        [4, "Show &amp; Tell Season 1-2 Hindi Episodes Download HD", season],
+        [5, "Show &amp; Tell Season 3 &#8211; Golden Wind Hindi Dubbed Episodes Download HD", season],
+    ]
+    const mkRare = (o = {}) => {
+        const mem = new Map()
+        const hits = []
+        const r = (body, status = 200) => Promise.resolve({ ok: status < 400, status, text: () => (typeof body === "string" ? body : JSON.stringify(body)) })
+        const prov = load("raretoons", {
+            $store: { get: (k) => mem.get(k), set: (k, v) => mem.set(k, JSON.parse(JSON.stringify(v))), remove: (k) => mem.delete(k), has: (k) => mem.has(k) },
+            fetch: (url) => {
+                hits.push(url.replace("https://www.rareanimes.foo/wp-json/wp/v2/", ""))
+                if (o.status) return r("", o.status)
+                if (o.html) return r("<html></html>")
+                const info = /pixeldrain\.com\/api\/file\/(\w+)\/info/.exec(url)
+                if (info) return (o.files || {})[info[1]] || r({ success: true, name: "x.mkv", availability: "" })
+                const one = /posts\/(\d+)\?/.exec(url)
+                const j = (p) => ({ id: p[0], title: { rendered: p[1] }, link: `https://www.rareanimes.foo/p${p[0]}/`, content: { rendered: p[2] } })
+                return one ? r(j(posts.filter((p) => p[0] === +one[1])[0])) : r(posts.map(j))
+            },
+        })
+        prov.hits = hits
+        prov.r = r
+        return prov
+    }
+    const err = (p) => p.then(() => "no error", (e) => String(e))
+    const ask = (p, m, dub = true) => p.search({ query: "", dub, media: Object.assign({ id: 9, format: "TV", englishTitle: "Show & Tell", romajiTitle: "Shou", synonyms: [], episodeCount: 12, startDate: { year: 2018 } }, m) }).then((l) => l.map((x) => x.id))
+    const p = mkRare()
+    eq([await ask(p, {}), p.hits], [["1$dub$12"], ["posts?search=Show%20Tell&per_page=100&_fields=id,title,link", "posts/1?_fields=id,title,link,content"]], "rare: season 1 is the default, and the query carries no punctuation the site would read as an operator")
+    eq(await ask(p, { englishTitle: "Show & Tell 2nd Season" }), ["2$dub$12"], "rare: an ordinal season picks that season's post")
+    eq(await ask(p, { englishTitle: "Show & Tell II" }), ["2$dub$12"], "rare: a roman numeral counts as the season")
+    eq(await ask(p, { englishTitle: "Show & Tell: Golden Wind" }), ["5$dub$12"], "rare: a named season matches by its subtitle")
+    eq(await ask(p, { englishTitle: "Show & Tell Part 2" }), [], "rare: a second part is refused, since its episodes restart on AniList only")
+    eq(await ask(p, { englishTitle: "Show & Tell Season 4" }), [], "rare: a season the site lacks is no result")
+    eq([await ask(p, { format: "MOVIE", episodeCount: 1, startDate: { year: 2020 } }), await ask(p, { format: "MOVIE", episodeCount: 1, startDate: { year: 1999 } })], [["3$dub$1"], []], "rare: a film matches only its own year")
+    eq([await ask(p, { episodeCount: 500 }), await ask(p, { episodeCount: 500, startDate: { year: 2005 } })], [["1$dub$500"], []], "rare: a long show needs the year to agree, as Indian seasons are numbered differently")
+    eq([await ask(p, {}, false), await ask(p, { episodeCount: 1 }, false)], [["1$sub$12"], []], "rare: a sub search needs a subtitled copy inside the episode count")
+    eq((await p.findEpisodes("1$dub$12")).map((e) => [e.id, e.number, e.title]), [["1$dub$1", 1, "Golden Storm"], ["1$dub$2", 2, "Two"]], "rare: captcha-only episodes and season ZIPs are left out")
+    const links = async (id) => (await p.findEpisodeServer({ id, number: 1, url: "" }, "Pixeldrain")).videoSources.map((v) => [v.url.slice(-2), v.type, v.quality])
+    eq([await links("1$dub$1"), await links("1$dub$2"), await links("1$sub$2")], [[["h1", "mp4", "Hindi"], ["o1", "mp4", "Hindi (Original)"], ["t1", "mp4", "Tamil"]], [["h2", "mp4", "Hindi (Uncut)"]], [["s2", "mp4", "Hindi"]]], "rare: one source per language, Hindi first, subtitled copies kept apart")
+    eq(await links("3$dub$1"), [["fh", "mp4", "Hindi"], ["ft", "mp4", "Tamil"]], "rare: a film's links keep the language heading above them, past other hosts' links")
+    const gone = p.r({ success: false, value: "not_found" }, 404)
+    const part = mkRare({ files: { h1: gone } })
+    eq((await part.findEpisodeServer({ id: "1$dub$1" }, "Pixeldrain")).videoSources.map((v) => v.quality), ["Hindi (Original)", "Tamil"], "rare: a removed file is dropped and the rest still play")
+    eq(await err(mkRare({ files: { h2: gone } }).findEpisodeServer({ id: "1$dub$2" }, "Pixeldrain")), "This episode was removed from Pixeldrain", "rare: an episode with every file removed says so")
+    eq(await err(mkRare({ files: { h2: p.r({ success: true, availability: "file_rate_limited_captcha_required" }) } }).findEpisodeServer({ id: "1$dub$2" }, "Pixeldrain")), "Pixeldrain is limiting this file right now - retry later", "rare: a limited file is named, not played or worked around")
+    eq([await err(p.findEpisodeServer({ id: "1$dub$9" }, "Pixeldrain")), await err(p.findEpisodeServer({ id: "1$dub$1" }, "Other"))], ["Rare Toons no longer lists this episode - refresh the episode list", "Other is not offered for this episode"], "rare: a vanished episode and an unknown server")
+    eq([await err(ask(mkRare({ status: 503 }), {})), await err(ask(mkRare({ status: 403 }), {})), await err(ask(mkRare({ html: true }), {}))], ["Rare Toons is busy (HTTP 503) - retry in a minute", "Rare Toons refused the request (HTTP 403)", "Rare Toons answered in a shape this extension does not understand - it needs an update"], "rare: site failures are named")
+    eq((await p.search({ query: "show tell", dub: true, media: {} })).map((x) => x.id), ["1$dub$0", "2$dub$0", "3$dub$0", "5$dub$0"], "rare: a manual search lists the site's own posts, season bundles left out")
 }
 
 console.log("error channel")
