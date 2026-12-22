@@ -449,7 +449,7 @@ console.log("animelok")
             $store: { get: (k) => store.get(k), set: (k, v) => store.set(k, v), remove: (k) => store.delete(k), has: (k) => store.has(k) },
             fetch: (url, init) => {
                 hits.push(url.replace(/^https:\/\/[^/]+/, ""))
-                const api = /\/api\/anilist\/(\d+)\/(\d+)$/.exec(url)
+                const api = /\/api\/servers\?id=(\d+)&ep=(\d+)$/.exec(url)
                 if (api) {
                     if (o.down) return Promise.reject(new Error(`Get "${url}": dial tcp: lookup animelok.cc: no such host`))
                     if (o.status) return reply({}, o.status)

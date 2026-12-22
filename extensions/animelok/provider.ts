@@ -83,7 +83,7 @@ class Provider implements AnimeProvider {
         if (cached) return cached
         let res: FetchResponse
         try {
-            res = await fetch(`${this.base}/api/anilist/${anilistId}/${ep}`, { headers: { Referer: `${this.base}/watch/${anilistId}`, Accept: "application/json" } })
+            res = await fetch(`${this.base}/api/servers?id=${anilistId}&ep=${ep}`, { headers: { Referer: `${this.base}/watch/${anilistId}`, Accept: "application/json" } })
         } catch (e) {
             return { status: "fail", origin: "", hash: "", why: this.net(e) }
         }
