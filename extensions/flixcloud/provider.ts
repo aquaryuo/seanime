@@ -159,6 +159,7 @@ class Provider implements AnimeProvider {
         const token = a[dl.token]
         if (node && node.type === "error" && node.status === 404) throw this.fail("server", "HD-2: FlixCloud no longer has this video", undefined, "not_offered")
         if (node && node.type === "error") throw this.fail("server", `HD-2: FlixCloud's video page failed (${node.status || 500}) - retry in a minute`, undefined, this.httpCode(node.status || 500))
+        if (!token && a[dl.siteKey]) throw this.fail("server", "HD-2: FlixCloud now asks for a captcha before it gives out a video link, so this extension cannot play it", undefined, "blocked")
         if (typeof fileId !== "string" || !/^[\w-]+$/.test(fileId) || typeof host !== "string" || !/^https:\/\/[\w.-]+$/.test(host) || typeof token !== "string" || !token) {
             throw this.fail("server", "HD-2: FlixCloud's video page came in a shape this extension does not understand - it needs an update", undefined, "changed")
         }

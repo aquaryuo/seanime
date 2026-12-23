@@ -28,7 +28,7 @@
   {
     "id": "aq-flixcloud",
     "name": "FlixCloud",
-    "version": "0.1.2",
+    "version": "0.1.3",
     "description": "FlixCloud releases as listed on Re:ANIME, matched by AniList id. Plays FlixCloud's MKV of each release (Japanese audio, the release's subtitle tracks) in Chromium-based players and Firefox 145+, not Safari; an episode streams about 1 GB. FlixCloud's download server has a daily request cap and can be unavailable until 00:00 UTC.",
     "author": "aquaryuo",
     "type": "onlinestream-provider",
